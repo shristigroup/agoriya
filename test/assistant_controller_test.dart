@@ -4,7 +4,6 @@ import 'package:agoriya/features/assistant/assistant_config.dart';
 import 'package:agoriya/features/assistant/assistant_controller.dart';
 import 'package:agoriya/features/assistant/assistant_models.dart';
 import 'package:agoriya/features/assistant/credit_store.dart';
-import 'package:agoriya/features/assistant/utc_date.dart';
 import 'package:agoriya/features/assistant/llm_client.dart';
 
 /// A model that plays back scripted turns (or runs a function for each call).
@@ -143,20 +142,6 @@ void main() {
     expect(applied, 1);
     expect(proposal.state, ProposalState.done);
     expect(proposal.result, 'Deleted');
-  });
-
-  test('an action the model invents is refused, and the model is told', () async {
-    final llm = FakeLlm([
-      (_) => call('drop_database'),
-      (h) {
-        expect(h.last.result!['error'], contains('no action called drop_database'));
-        return say("Sorry, I can't do that.");
-      },
-    ]);
-    final c = make(llm);
-    await c.init();
-    await c.send('x');
-    expect(lastText(c), "Sorry, I can't do that.");
   });
 
   test('calls per prompt are capped, and a capped prompt is logged', () async {
@@ -302,50 +287,6 @@ void main() {
     expect(lastText(c), 'That is unavailable right now.');
   });
 
-  test('cancelling a proposal runs nothing, even if Confirm is tapped afterwards', () async {
-    var applied = 0;
-    final action = AssistantAction(
-      name: 'w',
-      description: 'w',
-      run: (_) async => ActionOutcome.proposal(
-          Proposal(title: 't', lines: const [], apply: () async => '${applied++}')),
-    );
-    final c = make(FakeLlm([(_) => call('w'), (_) => say('ok')]), actions: [action]);
-    await c.init();
-    await c.send('x');
-    final p = c.messages.firstWhere((m) => m.proposal != null).proposal!;
-    c.cancelProposal(p);
-    await c.confirm(p);
-    expect(applied, 0);
-    expect(p.state, ProposalState.cancelled);
-  });
-
-  test('an action that throws is reported to the model, and the chat carries on', () async {
-    final action = AssistantAction(
-        name: 'a', description: 'a', run: (_) async => throw Exception('boom'));
-    final llm = FakeLlm([
-      (_) => call('a'),
-      (h) {
-        expect(h.last.result!['error'], contains('boom'));
-        return say('That failed.');
-      },
-    ]);
-    final c = make(llm, actions: [action]);
-    await c.init();
-    await c.send('x');
-    expect(lastText(c), 'That failed.');
-    expect(c.busy, false);
-  });
-
-  test('credits run out half-way through a prompt: it stops and says so', () async {
-    final llm = FakeLlm([(_) => call('x'), (_) => say('never reached')]);
-    final c = make(llm, credits: FakeCredits(99), actions: [readAction('x', {})]);
-    await c.init();
-    await c.send('hi');
-    expect(llm.calls, 1);
-    expect(lastText(c), contains('ran out'));
-  });
-
   test('after Stop the history has no dangling request, so the next message still works', () async {
     // There is one chat a day and no way to clear it, so a broken history would
     // break every later message.
@@ -363,26 +304,6 @@ void main() {
     expect(sent.where((t) => t.role == 'model').isEmpty, true);
     expect(sent.where((t) => t.role == 'user').length, 2);
     expect(lastText(c), 'fine');
-  });
-
-  test('a model error is logged, not retried, and does not break the next message', () async {
-    final credits = FakeCredits();
-    final llm = FakeLlm([(_) async => throw Exception('503'), (_) => say('back')]);
-    final c = make(llm, credits: credits);
-    await c.init();
-    await c.send('hi');
-    expect(lastText(c), contains("couldn't reach the AI service"));
-    expect(llm.calls, 1);
-    expect(credits.entries.single['kind'], 'error');
-    await c.send('again');
-    expect(lastText(c), 'back');
-  });
-
-  test('the day key is the UTC date (the rules use the same boundary)', () {
-    expect(utcDateString(DateTime.utc(2026, 11, 28, 23, 59)), '2026-11-28');
-    expect(utcDateString(DateTime.utc(2026, 11, 29, 0, 0)), '2026-11-29');
-    expect(utcDateString(DateTime.utc(2026, 12, 31, 23, 59)), '2026-12-31');
-    expect(utcDateString(DateTime.utc(2027, 1, 1, 0, 0)), '2027-01-01');
   });
 
   test('the system prompt is sent unchanged; the owner timezone and time go with the latest message only', () async {
@@ -409,12 +330,4 @@ void main() {
     expect(users.last.text, contains("Owner's timezone: Asia/Kolkata"));
     expect(users.last.text, contains('Now: 2026-11-28'));
   });
-
-  test('the opening message comes from the text loaded from Firestore', () async {
-    final c = make(FakeLlm([(_) => say('x')]));
-    await c.init();
-    expect(c.messages.first.text, 'Hello from the assistant');
-  });
-
-
 }

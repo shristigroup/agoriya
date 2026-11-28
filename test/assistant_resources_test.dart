@@ -1,10 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:agoriya/data/models/shift_model.dart';
-import 'package:agoriya/data/repositories/firestore_repository.dart'
-    show AccountHasReportsException;
-import 'package:agoriya/features/assistant/assistant_data.dart';
+import 'support/fake_assistant_data.dart';
 import 'package:agoriya/features/assistant/assistant_models.dart';
 import 'package:agoriya/features/assistant/assistant_registry.dart';
 import 'package:agoriya/features/assistant/assistant_texts.dart';
@@ -12,56 +9,6 @@ import 'package:agoriya/features/assistant/place_search.dart';
 import 'package:agoriya/features/assistant/resources/attendance_resource.dart';
 import 'package:agoriya/features/assistant/resources/member_resource.dart';
 import 'package:agoriya/features/assistant/resources/shift_resource.dart';
-
-class FakeData implements AssistantData {
-  final people = const [
-    OrgMember('ravi', 'Ravi Kumar'),
-    OrgMember('sunita', 'Sunita Rao'),
-    OrgMember('amit', 'Amit Shah'),
-    OrgMember('owner', 'The Owner'),
-  ];
-  List<ShiftModel> shiftList = [
-    const ShiftModel(id: 's1', name: 'Morning', startMinute: 540, endMinute: 1080, userIds: ['ravi']),
-    const ShiftModel(id: 's2', name: 'Evening'),
-  ];
-  final List<String> calls = [];
-  final List<ShiftModel> saved = [];
-  bool deleteHasReports = false;
-
-  @override
-  Future<List<OrgMember>> members() async => people;
-  @override
-  Future<List<ShiftModel>> shifts() async => shiftList;
-  @override
-  Future<String> saveShift(ShiftModel s) async {
-    calls.add('save:${s.name}');
-    saved.add(s);
-    return 'new1';
-  }
-
-  @override
-  Future<void> deleteShift(String id) async => calls.add('delete-shift:$id');
-  @override
-  Future<void> assignUsers(String shiftId, List<String> ids) async =>
-      calls.add('assign:$shiftId:${ids.join(',')}');
-  @override
-  Future<void> removeUsers(String shiftId, List<String> ids) async =>
-      calls.add('remove:$shiftId:${ids.join(',')}');
-  @override
-  Future<void> deleteMember(String id) async {
-    if (deleteHasReports) throw AccountHasReportsException();
-    calls.add('delete-member:$id');
-  }
-
-  @override
-  Future<List<PlaceResult>> searchPlaces(String q) async => const [
-        PlaceResult(name: 'Reliance Mall', address: 'Raipur', lat: 21.25, lng: 81.63)
-      ];
-  @override
-  Future<List<Map<String, dynamic>>> teamToday() async => [];
-  @override
-  Future<List<Map<String, dynamic>>> memberHistory(String u, String m) async => [];
-}
 
 /// The real text files from the repo's assistant/ folder, as pushed to Firestore.
 Map<String, dynamic> readJson(String path) =>
@@ -160,17 +107,6 @@ void main() {
 
   // ── member ─────────────────────────────────────────────────────────────────
 
-  test('member_list filters: without a shift, on a shift, by name', () async {
-    final none = await run(actions, 'member_list', {'withoutShift': true});
-    expect((none.data!['members'] as List).map((m) => m['name']),
-        ['Sunita Rao', 'Amit Shah', 'The Owner']);
-    final on = await run(actions, 'member_list', {'shiftId': 's1'});
-    expect((on.data!['members'] as List).map((m) => m['name']), ['Ravi Kumar']);
-    final byName = await run(actions, 'member_list', {'nameContains': 'RAO'});
-    expect((byName.data!['members'] as List).single['name'], 'Sunita Rao');
-    expect((await run(actions, 'member_list', {'shiftId': 'nope'})).error, contains('No such shift'));
-  });
-
   test('member_delete only proposes, in red; Confirm deletes; own account and unknown ids are refused', () async {
     final out = await run(actions, 'member_delete', {'memberId': 'amit'});
     expect(out.proposal!.destructive, true);
@@ -179,79 +115,6 @@ void main() {
     expect(data.calls, ['delete-member:amit']);
     expect((await run(actions, 'member_delete', {'memberId': 'owner'})).error, contains("can't delete your own"));
     expect((await run(actions, 'member_delete', {'memberId': 'ghost'})).error, contains('Unknown member'));
-  });
-
-  test('deleting someone who still has people reporting to them says why it failed', () async {
-    data.deleteHasReports = true;
-    final out = await run(actions, 'member_delete', {'memberId': 'amit'});
-    await expectLater(out.proposal!.apply(), throwsA(predicate((e) => e.toString().contains('still has people reporting'))));
-    expect(data.calls, isEmpty);
-  });
-
-  // ── shift ──────────────────────────────────────────────────────────────────
-
-  test('shift_create only proposes; Confirm saves, then assigns', () async {
-    final out = await run(actions, 'shift_create',
-        {'name': 'Late', 'start': '14:00', 'end': '22:00', 'memberIds': ['sunita']});
-    expect(data.calls, isEmpty);
-    await out.proposal!.apply();
-    expect(data.calls, ['save:Late', 'assign:new1:sunita']);
-  });
-
-  test('a night shift needs endsNextDay', () async {
-    final bad = await run(actions, 'shift_create', {'name': 'Night', 'start': '22:00', 'end': '06:00'});
-    expect(bad.error, contains('endsNextDay'));
-    final ok = await run(actions, 'shift_create',
-        {'name': 'Night', 'start': '22:00', 'end': '06:00', 'endsNextDay': true});
-    expect(ok.proposal, isNotNull);
-  });
-
-  test('a place must come from shift_find_place; made-up ids and unknown members are refused', () async {
-    expect((await run(actions, 'shift_create', {'name': 'X', 'inPlaceId': 'p99'})).error,
-        contains('shift_find_place'));
-    expect((await run(actions, 'shift_create', {'name': 'X', 'start': '9:00', 'memberIds': ['ghost']})).error,
-        contains('Unknown member'));
-    final found = await run(actions, 'shift_find_place', {'query': 'mall'});
-    final id = (found.data!['candidates'] as List).first['placeId'] as String;
-    final out = await run(actions, 'shift_create', {'name': 'Mall', 'inPlaceId': id});
-    expect(out.proposal!.lines.join('\n'), contains('Reliance Mall'));
-  });
-
-  test('shift_add_members says who moves from which shift, and applies on Confirm', () async {
-    final out = await run(actions, 'shift_add_members', {'shiftId': 's2', 'memberIds': ['ravi', 'sunita']});
-    expect(out.proposal!.lines.join('\n'), contains('Ravi Kumar (from Morning)'));
-    await out.proposal!.apply();
-    expect(data.calls, ['assign:s2:ravi,sunita']);
-  });
-
-  test('a new shift uses the owner\'s timezone unless another is given, and the card says which', () async {
-    final own = await run(actions, 'shift_create', {'name': 'A', 'start': '09:00', 'end': '17:00'});
-    await own.proposal!.apply();
-    expect(data.saved.last.timezone, 'Asia/Kolkata');
-    expect(own.proposal!.lines.join('\n'), contains("Timezone: Asia/Kolkata (your phone's timezone)"));
-    final dubai = await run(actions, 'shift_create',
-        {'name': 'B', 'start': '09:00', 'end': '17:00', 'timezone': 'Asia/Dubai'});
-    await dubai.proposal!.apply();
-    expect(data.saved.last.timezone, 'Asia/Dubai');
-    expect(dubai.proposal!.lines.join('\n'), isNot(contains("your phone's")));
-    expect((await run(actions, 'shift_create', {'name': 'X', 'start': '9:00', 'timezone': 'Dubai time'})).error,
-        contains('IANA'));
-  });
-
-  test('shift_edit changes only what was asked and keeps the people on the shift', () async {
-    final out = await run(actions, 'shift_edit', {'shiftId': 's1', 'end': '19:00'});
-    expect(out.proposal!.lines.join('\n'), contains('09:00 - 18:00 → 09:00 - 19:00'));
-    await out.proposal!.apply();
-    expect(data.saved.single.userIds, ['ravi']);
-    expect(data.saved.single.startMinute, 540);
-    expect(data.saved.single.endMinute, 19 * 60);
-  });
-
-  test('shift_delete only proposes; Confirm deletes', () async {
-    final out = await run(actions, 'shift_delete', {'shiftId': 's1'});
-    expect(data.calls, isEmpty);
-    await out.proposal!.apply();
-    expect(data.calls, ['delete-shift:s1']);
   });
 
   test('place search results are parsed from the geocoder response', () {

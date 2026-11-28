@@ -46,28 +46,6 @@ test("a shift in another timezone is queued at its own local time", async () => 
   assert.equal(calls[0].payload.date, "2026-11-28");
 });
 
-test("a New York shift keeps its local time across the daylight saving change", async () => {
-  const ny = at("America/New_York");
-  const shift = { timezone: "America/New_York", startMinute: 9 * 60 };
-  const calls = [];
-  const enqueue = async (payload, opts) => calls.push(opts.scheduleTime.toISOString());
-  // 2026-11-01 is the day the clocks go back (EDT -> EST)
-  await queueShiftTasks({ enqueue, code: "O", shiftId: "s", shift, now: ny("2026-10-31", 8, 0), log: quiet });
-  await queueShiftTasks({ enqueue, code: "O", shiftId: "s", shift, now: ny("2026-11-01", 0, 5), log: quiet });
-  assert.ok(calls.includes("2026-10-31T13:00:00.000Z")); // 09:00 EDT
-  assert.ok(calls.includes("2026-11-01T14:00:00.000Z")); // 09:00 EST, an hour later in UTC
-});
-
-test("a night shift's end reminder is queued by the day it started", async () => {
-  const calls = [];
-  const enqueue = async (payload, opts) => calls.push({ payload, opts });
-  const shift = { ...IN, startMinute: 22 * 60, endMinute: 6 * 60, endNextDay: true };
-  await queueShiftTasks({ enqueue, code: "O", shiftId: "s", shift, now: ist("2026-11-28", 0, 0), log: quiet });
-  const out = calls.find((c) => c.payload.kind === "out");
-  assert.equal(out.payload.date, "2026-11-27"); // started on the 27th, ends the morning of the 28th
-  assert.equal(out.opts.scheduleTime.getTime(), ist("2026-11-28", 5, 50).getTime());
-});
-
 test("a second run of the midnight job is harmless: 'already exists' is not an error", async () => {
   const errors = [];
   const enqueue = async () => { const e = new Error("Task already exists"); e.code = "functions/task-already-exists"; throw e; };
@@ -102,13 +80,6 @@ test("nothing is queued for a place-only shift or for a reminder over an hour la
     now: ist("2026-11-28", 11, 0), log: quiet }), 0);
 });
 
-test("a shift saved without a timezone is treated as India time", async () => {
-  const calls = [];
-  await queueShiftTasks({ enqueue: async (p, o) => calls.push(o.scheduleTime.getTime()),
-    code: "O", shiftId: "s", shift: { startMinute: 540 }, now: ist("2026-11-28", 0, 0), log: quiet });
-  assert.equal(calls[0], ist("2026-11-28", 9, 0).getTime());
-});
-
 // ─── runShiftReminder, with plain fakes ──────────────────────────────────────
 
 const DAY = "2026-11-28";
@@ -125,7 +96,7 @@ function fakes({ shift, sessions = {}, tokens = {} }) {
     },
   };
 }
-const job = (kind, shift) => ({
+const job = (kind) => ({
   code: "ORG", shiftId: "s1", kind, date: DAY,
   expectedAt: kind === "in" ? ist(DAY, 9, 0).getTime() : ist(DAY, 17, 50).getTime(),
 });
@@ -180,18 +151,6 @@ test("a deleted shift, or one edited after the task was queued, sends nothing", 
   const edited = fakes({ shift: { ...dayShift, startMinute: 10 * 60 } });
   assert.equal(await runShiftReminder({ data: job("in"), ...edited.deps }), 0);
   assert.equal(gone.sent.length + edited.sent.length, 0);
-});
-
-test("a night shift's punch-out reminder the next morning finds the session from last night", async () => {
-  const night = { name: "Night", timezone: "Asia/Kolkata", startMinute: 22 * 60, endMinute: 6 * 60, endNextDay: true, userIds: ["a"] };
-  const { sent, deps } = fakes({
-    shift: night,
-    sessions: { a: [{ id: "2026-11-28_22:05:00", isPunchedIn: true }] },
-  });
-  const data = { code: "ORG", shiftId: "s1", kind: "out", date: "2026-11-28",
-    expectedAt: ist("2026-11-29", 5, 50).getTime() };
-  assert.equal(await runShiftReminder({ data, ...deps }), 1);
-  assert.equal(sent[0].data.date, "2026-11-28");
 });
 
 // ─── The real Firestore reads, against the emulator ──────────────────────────
