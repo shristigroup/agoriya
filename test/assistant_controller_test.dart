@@ -64,8 +64,15 @@ AssistantController make(
       credits: credits ?? FakeCredits(),
       config: config,
       actions: actions,
+      systemPrompt: 'SYSTEM',
+      openingMessage: 'Hello from the assistant',
+      cannotHelp: _cannotHelp,
       now: now,
     );
+
+const _cannotHelp = ToolSpec(kCannotHelp, 'Nothing fits.', {
+  'reason': ParamSpec(ParamType.string, 'Why.'),
+});
 
 AssistantAction readAction(String name, Map<String, dynamic> data) =>
     AssistantAction(
@@ -247,7 +254,7 @@ void main() {
     final userTexts = sent.where((t) => t.role == 'user').map((t) => t.text).toList();
     expect(userTexts.length, AssistantController.maxPromptsSent);
     expect(userTexts.first, 'prompt 2');
-    expect(userTexts.last, 'prompt 11');
+    expect(userTexts.last, startsWith('prompt 11')); // the latest also carries the timezone line
     expect(answerAt, 2);
     // the first prompt's tool call is long gone from what is sent
     expect(sent.any((t) => t.role == 'tool'), false);
@@ -378,32 +385,36 @@ void main() {
     expect(utcDateString(DateTime.utc(2027, 1, 1, 0, 0)), '2027-01-01');
   });
 
-  test('the model is given the shift knowledge, the owner timezone and the current time', () async {
-    final llm = FakeLlm([(_) => say('ok')]);
+  test('the system prompt is sent unchanged; the owner timezone and time go with the latest message only', () async {
+    final llm = FakeLlm([(_) => say('one'), (_) => say('two')]);
     final c = AssistantController(
       llm: llm,
       credits: FakeCredits(),
       config: const AssistantConfig(),
       actions: const [],
+      systemPrompt: 'BASE RULES + RESOURCES',
+      openingMessage: 'hi',
+      cannotHelp: _cannotHelp,
       ownerTimezone: 'Asia/Kolkata',
       now: () => DateTime.utc(2026, 11, 28, 10, 0),
     );
     await c.init();
-    await c.send('how do shifts work?');
-    final p = llm.lastSystemPrompt!;
-    expect(p, contains('How shifts work'));
-    expect(p, contains('get a notification when the shift starts'));
-    expect(p, contains("Owner's timezone: Asia/Kolkata"));
-    expect(p, contains('Now: 2026-11-28'));
+    await c.send('first');
+    await c.send('second');
+    expect(llm.lastSystemPrompt, 'BASE RULES + RESOURCES'); // static: nothing about the time
+    final sent = llm.seen.last;
+    final users = sent.where((t) => t.role == 'user').toList();
+    expect(users.first.text, 'first'); // older messages carry no context line
+    expect(users.last.text, startsWith('second'));
+    expect(users.last.text, contains("Owner's timezone: Asia/Kolkata"));
+    expect(users.last.text, contains('Now: 2026-11-28'));
   });
 
-  test('a custom knowledge text replaces the built-in one', () async {
-    final llm = FakeLlm([(_) => say('ok')]);
-    final c = make(llm, config: const AssistantConfig(knowledge: 'Shifts are magic.'));
+  test('the opening message comes from the text loaded from Firestore', () async {
+    final c = make(FakeLlm([(_) => say('x')]));
     await c.init();
-    await c.send('x');
-    expect(llm.lastSystemPrompt, contains('Shifts are magic.'));
-    expect(llm.lastSystemPrompt, isNot(contains('get a notification when the shift starts')));
+    expect(c.messages.first.text, 'Hello from the assistant');
   });
+
 
 }

@@ -85,6 +85,13 @@ test("a signed-in user can read Config/assistant but nobody can write it", async
   await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "Config/assistant")));
 });
 
+test("the assistant's resource texts are readable when signed in and never writable", async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), "Config/assistant/resources/shift"), { explanation: "x" }));
+  await assertSucceeds(getDoc(doc(as("member"), "Config/assistant/resources/shift")));
+  await assertFails(updateDoc(doc(as("owner"), "Config/assistant/resources/shift"), { explanation: "hacked" }));
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "Config/assistant/resources/shift")));
+});
+
 test("Config/app is still server-only", async () => {
   await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), "Config/app"), { android: { minBuild: 1 } }));
   await assertFails(getDoc(doc(as("owner"), "Config/app")));

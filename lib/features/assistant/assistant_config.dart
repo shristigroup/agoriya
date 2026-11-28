@@ -13,13 +13,8 @@ class AssistantConfig {
   final int promptTimeoutSeconds;
   final String model;
 
-  /// Replaces the built-in system prompt when set.
-  final String? systemPrompt;
-
-  /// Replaces the built-in "how shifts work" text when set.
-  final String? knowledge;
-
-  /// Per-action switches: {name: {enabled: bool, description: String}}.
+  /// Per-action kill switches: {shift_create: {enabled: false}}. The words
+  /// describing each action are in the resource docs, not here.
   final Map<String, dynamic> actions;
 
   const AssistantConfig({
@@ -29,8 +24,6 @@ class AssistantConfig {
     this.callTimeoutSeconds = 20,
     this.promptTimeoutSeconds = 45,
     this.model = defaultModel,
-    this.systemPrompt,
-    this.knowledge,
     this.actions = const {},
   });
 
@@ -50,12 +43,6 @@ class AssistantConfig {
       model: (m['model'] as String?)?.trim().isNotEmpty == true
           ? (m['model'] as String).trim()
           : defaultModel,
-      systemPrompt: (m['systemPrompt'] as String?)?.trim().isNotEmpty == true
-          ? (m['systemPrompt'] as String).trim()
-          : null,
-      knowledge: (m['knowledge'] as String?)?.trim().isNotEmpty == true
-          ? (m['knowledge'] as String).trim()
-          : null,
       actions: m['actions'] is Map ? Map<String, dynamic>.from(m['actions']) : const {},
     );
   }
@@ -63,12 +50,6 @@ class AssistantConfig {
   bool actionEnabled(String name) {
     final a = actions[name];
     return !(a is Map && a['enabled'] == false);
-  }
-
-  String? descriptionFor(String name) {
-    final a = actions[name];
-    final d = a is Map ? a['description'] : null;
-    return d is String && d.trim().isNotEmpty ? d.trim() : null;
   }
 
   /// Reads Config/assistant; any failure gives the defaults.

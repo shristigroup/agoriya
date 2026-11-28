@@ -3,9 +3,13 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/local/local_storage_service.dart';
 import '../../services/device_timezone.dart';
-import 'assistant_actions.dart';
 import 'assistant_config.dart';
 import 'assistant_controller.dart';
+import 'assistant_registry.dart';
+import 'assistant_texts.dart';
+import 'resources/attendance_resource.dart';
+import 'resources/member_resource.dart';
+import 'resources/shift_resource.dart';
 import 'assistant_data.dart';
 import 'assistant_models.dart';
 import 'credit_store.dart';
@@ -45,13 +49,31 @@ class _AssistantScreenState extends State<AssistantScreen> {
       if (mounted) setState(() => _error = 'The assistant is switched off for now.');
       return;
     }
+    final texts = await AssistantTexts.load();
+    if (texts == null) {
+      if (mounted) {
+        setState(() => _error =
+            "The assistant couldn't load its settings. Please try again later.");
+      }
+      return;
+    }
     final zone = await DeviceTimezone.get() ?? 'UTC';
+    final data = FirestoreAssistantData(user);
+    final built = buildAssistant([
+      shiftResource(data, ownerTimezone: zone),
+      memberResource(data, ownerId: user.id),
+      attendanceResource(data),
+    ], texts);
     final controller = AssistantController(
       llm: FirebaseAiClient(),
       credits: FirestoreCreditStore(user.id),
       config: config,
       ownerTimezone: zone,
-      actions: buildAssistantActions(FirestoreAssistantData(user), ownerTimezone: zone),
+      actions: built.actions,
+      systemPrompt: built.systemPrompt,
+      openingMessage: texts.openingMessage,
+      cannotHelp: ToolSpec(kCannotHelp, texts.cannotHelpDescription,
+          {'reason': ParamSpec(ParamType.string, texts.cannotHelpReason)}),
     );
     await controller.init();
     controller.addListener(_onChange);
@@ -243,19 +265,25 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Widget _proposalCard(AssistantController c, Proposal p) {
     final done = p.state == ProposalState.done;
     final failed = p.state == ProposalState.failed;
+    final danger = p.destructive && p.state == ProposalState.pending;
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 6),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-            color: failed ? AppTheme.error : (done ? AppTheme.punchIn : AppTheme.primary.withOpacity(0.4))),
+            color: failed || danger
+                ? AppTheme.error
+                : (done ? AppTheme.punchIn : AppTheme.primary.withOpacity(0.4))),
       ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(p.title, style: AppTheme.sora(14, weight: FontWeight.w700)),
+            Text(p.title,
+                style: AppTheme.sora(14,
+                    weight: FontWeight.w700,
+                    color: danger ? AppTheme.error : AppTheme.textPrimary)),
             const SizedBox(height: 6),
             for (final line in p.lines)
               Padding(
@@ -269,7 +297,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   children: [
                     TextButton(onPressed: () => c.cancelProposal(p), child: const Text('Cancel')),
                     const SizedBox(width: 6),
-                    ElevatedButton(onPressed: () => c.confirm(p), child: const Text('Confirm')),
+                    ElevatedButton(
+                      onPressed: () => c.confirm(p),
+                      style: p.destructive
+                          ? ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.error, foregroundColor: Colors.white)
+                          : null,
+                      child: Text(p.destructive ? 'Delete permanently' : 'Confirm'),
+                    ),
                   ],
                 ),
               ProposalState.running => const LinearProgressIndicator(color: AppTheme.primary),

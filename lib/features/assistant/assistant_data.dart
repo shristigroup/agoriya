@@ -25,6 +25,10 @@ abstract class AssistantData {
   Future<void> removeUsers(String shiftId, List<String> userIds);
   Future<List<PlaceResult>> searchPlaces(String query);
 
+  /// Deletes a member's account and all their data (irreversible). Throws
+  /// AccountHasReportsException if people still report to them.
+  Future<void> deleteMember(String memberId);
+
   /// [{name, status}] for the owner's team today.
   Future<List<Map<String, dynamic>>> teamToday();
 
@@ -64,6 +68,10 @@ class FirestoreAssistantData implements AssistantData {
   @override
   Future<void> removeUsers(String shiftId, List<String> userIds) =>
       _shifts.removeUsers(_code, shiftId, userIds);
+
+  @override
+  Future<void> deleteMember(String memberId) =>
+      _repo.deleteMyAccount(targetUserId: memberId);
 
   @override
   Future<List<PlaceResult>> searchPlaces(String query) async {

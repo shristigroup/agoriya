@@ -1,7 +1,7 @@
-import '../../data/models/shift_model.dart';
-import 'assistant_data.dart';
-import 'assistant_models.dart';
-import 'place_search.dart';
+import '../../../data/models/shift_model.dart';
+import '../assistant_data.dart';
+import '../assistant_models.dart';
+import '../place_search.dart';
 
 /// "09:30", "9:30", "9" -> minutes after midnight; null if not a time.
 int? parseHhmm(String? s) {
@@ -14,14 +14,11 @@ int? parseHhmm(String? s) {
   return h * 60 + min;
 }
 
-String fmtHhmm(int m) =>
-    '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
-
-/// The actions the assistant may ask for. Reads return data; writes return a
-/// proposal that runs only when the owner taps Confirm. Places come only from
-/// find_place (referred to by id), so the model cannot invent coordinates.
-List<AssistantAction> buildAssistantActions(AssistantData data,
-    {String ownerTimezone = ShiftModel.defaultTimezone}) {
+/// The shift resource. Reads return data; writes return a proposal that runs
+/// only when the owner taps Confirm. Places come only from find_place (referred
+/// to by id), so the model cannot invent coordinates. The words that describe
+/// all this to the model are in assistant/resources/shift.json.
+ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
   final places = <String, PlaceResult>{};
   var placeCounter = 0;
 
@@ -29,20 +26,21 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
       {for (final m in members) m.id: m.name};
 
   /// Validates ids against the org's members. Returns (ids, error).
-  Future<(List<String>, String?)> checkUsers(Object? raw) async {
+  Future<(List<String>, String?)> checkMembers(Object? raw) async {
     final ids = [for (final v in (raw as List? ?? const [])) v.toString()];
     final names = nameOf(await data.members());
     final unknown = ids.where((i) => !names.containsKey(i)).toList();
     if (unknown.isNotEmpty) {
-      return (const <String>[], 'Unknown member id(s): ${unknown.join(', ')}. Use list_members.');
+      return (const <String>[], 'Unknown member id(s): ${unknown.join(', ')}. Use member_list.');
     }
     return (ids.toSet().toList(), null);
   }
 
-  /// An IANA zone name such as Asia/Kolkata or Europe/London. Only the shape is
-  /// checked here; the server falls back to India time for a name it does not know.
+  /// An IANA zone name such as Asia/Kolkata. Only the shape is checked here; the
+  /// server falls back to India time for a name it does not know.
   bool validTimezone(String z) =>
-      z == 'UTC' || RegExp(r'^[A-Za-z]+(?:[_\-][A-Za-z]+)*(?:/[A-Za-z0-9_+\-]+)+$').hasMatch(z);
+      z == 'UTC' ||
+      RegExp(r'^[A-Za-z]+(?:[_\-][A-Za-z]+)*(?:/[A-Za-z0-9_+\-]+)+$').hasMatch(z);
 
   ShiftLocation? place(String? id) {
     final p = id == null ? null : places[id];
@@ -77,31 +75,11 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
     return null;
   }
 
-  ParamSpec optStr(String d) => ParamSpec(ParamType.string, d, required: false);
+  const str = ParamDef(ParamType.string, required: false);
 
-  return [
-    AssistantAction(
-      name: 'list_members',
-      description: 'List the people in the organisation: id, name and the shift '
-          'each is on (if any). Use it to find a person by name.',
-      run: (_) async {
-        final members = await data.members();
-        final shifts = await data.shifts();
-        final onShift = <String, String>{
-          for (final s in shifts) for (final u in s.userIds) u: s.name
-        };
-        return ActionOutcome.data({
-          'count': members.length,
-          'members': [
-            for (final m in members.take(150))
-              {'id': m.id, 'name': m.name, if (onShift[m.id] != null) 'shift': onShift[m.id]}
-          ],
-        });
-      },
-    ),
-    AssistantAction(
-      name: 'list_shifts',
-      description: 'List all shifts with their times, places and the people on each.',
+  return ResourceDef('shift', [
+    ActionDef(
+      name: 'list',
       run: (_) async {
         final names = nameOf(await data.members());
         final shifts = await data.shifts();
@@ -109,26 +87,9 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
             {'count': shifts.length, 'shifts': [for (final s in shifts) shiftJson(s, names)]});
       },
     ),
-    AssistantAction(
-      name: 'members_without_shift',
-      description: 'The people in the organisation who are not on any shift.',
-      run: (_) async {
-        final members = await data.members();
-        final onShift = {for (final s in await data.shifts()) ...s.userIds};
-        final without = [for (final m in members) if (!onShift.contains(m.id)) m];
-        return ActionOutcome.data({
-          'totalMembers': members.length,
-          'withoutShiftCount': without.length,
-          'withoutShift': [for (final m in without.take(150)) {'id': m.id, 'name': m.name}],
-        });
-      },
-    ),
-    AssistantAction(
+    ActionDef(
       name: 'find_place',
-      description: 'Search for a place by name (a mall, office, address), near the '
-          "owner's position. Returns candidates, each with a placeId. Use a placeId "
-          'in create_shift or update_shift.',
-      params: {'query': const ParamSpec(ParamType.string, 'What to search for.')},
+      params: const {'query': ParamDef(ParamType.string)},
       run: (a) async {
         final q = (a['query'] ?? '').toString().trim();
         if (q.isEmpty) return const ActionOutcome.error('query is required');
@@ -151,32 +112,18 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
         });
       },
     ),
-    AssistantAction(
-      name: 'create_shift',
-      description: 'Propose a new shift. All fields except name are optional: a '
-          'shift may have times, places, or both, and people to put on it. Once the '
-          'owner confirms, people on a shift with times get a reminder when it starts '
-          '(if they have not punched in) and shortly before it ends (if still punched '
-          'in), and anyone punching in or out far from its place is warned.',
-      params: {
-        'name': const ParamSpec(ParamType.string, 'Shift name, for example Morning.'),
-        'timezone': optStr('IANA timezone the shift times are in, for example '
-            'Asia/Kolkata. Leave empty for the owner\'s own timezone; set it when '
-            'the owner says the team is somewhere else.'),
-        'start': optStr('Start time, 24-hour HH:MM, India time.'),
-        'end': optStr('End time, 24-hour HH:MM, India time.'),
-        'endsNextDay': const ParamSpec(ParamType.boolean,
-            'True if the shift ends the day after it starts (a night shift).',
-            required: false),
-        'inPlaceId': optStr('placeId from find_place for the punch-in place.'),
-        'outPlaceId': optStr('placeId from find_place if punch-out is at a different '
-            'place. Leave empty for the same place.'),
-        'radiusM': const ParamSpec(ParamType.integer,
-            'How far from the place counts as being there, in metres (default 100).',
-            required: false),
-        'userIds': const ParamSpec(ParamType.stringList,
-            'Member ids (from list_members) to put on this shift.',
-            required: false),
+    ActionDef(
+      name: 'create',
+      params: const {
+        'name': ParamDef(ParamType.string),
+        'timezone': str,
+        'start': str,
+        'end': str,
+        'endsNextDay': ParamDef(ParamType.boolean, required: false),
+        'inPlaceId': str,
+        'outPlaceId': str,
+        'radiusM': ParamDef(ParamType.integer, required: false),
+        'memberIds': ParamDef(ParamType.stringList, required: false),
       },
       run: (a) async {
         final name = (a['name'] ?? '').toString().trim();
@@ -184,7 +131,7 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
         final existing = await data.shifts();
         if (existing.any((s) => s.name.toLowerCase() == name.toLowerCase())) {
           return ActionOutcome.error('A shift called "$name" already exists. '
-              'Use update_shift, or ask for a different name.');
+              'Use shift_edit, or ask for a different name.');
         }
         final start = parseHhmm(a['start']?.toString());
         final end = parseHhmm(a['end']?.toString());
@@ -196,11 +143,9 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
         }
         final inLoc = place(a['inPlaceId']?.toString());
         final outLoc = place(a['outPlaceId']?.toString());
-        if (a['inPlaceId'] != null && inLoc == null) {
-          return const ActionOutcome.error('Unknown placeId. Call find_place first.');
-        }
-        if (a['outPlaceId'] != null && outLoc == null) {
-          return const ActionOutcome.error('Unknown placeId. Call find_place first.');
+        if (a['inPlaceId'] != null && inLoc == null ||
+            a['outPlaceId'] != null && outLoc == null) {
+          return const ActionOutcome.error('Unknown placeId. Call shift_find_place first.');
         }
         final radius = (a['radiusM'] as num?)?.toInt() ?? ShiftModel.defaultRadiusM;
         if (radius < 20 || radius > 5000) {
@@ -213,7 +158,7 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
           return const ActionOutcome.error(
               'timezone must be an IANA name such as Asia/Kolkata or Asia/Dubai.');
         }
-        final (ids, err) = await checkUsers(a['userIds']);
+        final (ids, err) = await checkMembers(a['memberIds']);
         if (err != null) return ActionOutcome.error(err);
 
         final shift = ShiftModel(
@@ -246,7 +191,7 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
           lines: [
             if (shift.hasTimes) 'Time: ${shift.timeLabel}' else 'No times, so no reminders',
             if (shift.hasTimes)
-              'Timezone: $zone${zone == ownerTimezone ? ' (your phone\'s timezone)' : ''}',
+              'Timezone: $zone${zone == ownerTimezone ? " (your phone's timezone)" : ''}',
             'Punch-in place: ${placeLine(inLoc)}',
             if (inLoc != null)
               'Punch-out place: ${outLoc == null ? 'same place' : placeLine(outLoc)}',
@@ -262,36 +207,26 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
         ));
       },
     ),
-    AssistantAction(
-      name: 'update_shift',
-      description: "Propose changes to an existing shift's name, times, timezone or "
-          'places. Only pass what changes. Reminders and place checks follow the '
-          'new settings once the owner confirms.',
-      params: {
-        'shiftId': const ParamSpec(ParamType.string, 'Shift id from list_shifts.'),
-        'name': optStr('New name.'),
-        'timezone': optStr('New IANA timezone for the shift times, for example Asia/Dubai.'),
-        'start': optStr('New start time, 24-hour HH:MM.'),
-        'end': optStr('New end time, 24-hour HH:MM.'),
-        'endsNextDay': const ParamSpec(ParamType.boolean,
-            'Whether the shift ends the next day.',
-            required: false),
-        'clearTimes': const ParamSpec(ParamType.boolean,
-            'True to remove the times (the shift becomes place-only).',
-            required: false),
-        'inPlaceId': optStr('placeId from find_place for the new punch-in place.'),
-        'outPlaceId': optStr('placeId from find_place for a different punch-out place.'),
-        'sameOutPlace': const ParamSpec(ParamType.boolean,
-            'True to make punch-out the same place as punch-in.',
-            required: false),
-        'radiusM': const ParamSpec(ParamType.integer, 'New radius in metres.',
-            required: false),
+    ActionDef(
+      name: 'edit',
+      params: const {
+        'shiftId': ParamDef(ParamType.string),
+        'name': str,
+        'timezone': str,
+        'start': str,
+        'end': str,
+        'endsNextDay': ParamDef(ParamType.boolean, required: false),
+        'clearTimes': ParamDef(ParamType.boolean, required: false),
+        'inPlaceId': str,
+        'outPlaceId': str,
+        'sameOutPlace': ParamDef(ParamType.boolean, required: false),
+        'radiusM': ParamDef(ParamType.integer, required: false),
       },
       run: (a) async {
         final shifts = await data.shifts();
         final current = shifts.where((s) => s.id == a['shiftId']).firstOrNull;
         if (current == null) {
-          return const ActionOutcome.error('No such shift. Use list_shifts.');
+          return const ActionOutcome.error('No such shift. Use shift_list.');
         }
         final start = a['start'] == null ? null : parseHhmm(a['start'].toString());
         final end = a['end'] == null ? null : parseHhmm(a['end'].toString());
@@ -302,7 +237,7 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
         final outLoc = place(a['outPlaceId']?.toString());
         if (a['inPlaceId'] != null && inLoc == null ||
             a['outPlaceId'] != null && outLoc == null) {
-          return const ActionOutcome.error('Unknown placeId. Call find_place first.');
+          return const ActionOutcome.error('Unknown placeId. Call shift_find_place first.');
         }
         final radius = (a['radiusM'] as num?)?.toInt();
         if (radius != null && (radius < 20 || radius > 5000)) {
@@ -356,14 +291,12 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
         ));
       },
     ),
-    AssistantAction(
-      name: 'delete_shift',
-      description: 'Propose deleting a shift. The people on it become unassigned, '
-          'so they stop getting its reminders and place checks.',
-      params: {'shiftId': const ParamSpec(ParamType.string, 'Shift id from list_shifts.')},
+    ActionDef(
+      name: 'delete',
+      params: const {'shiftId': ParamDef(ParamType.string)},
       run: (a) async {
         final s = (await data.shifts()).where((x) => x.id == a['shiftId']).firstOrNull;
-        if (s == null) return const ActionOutcome.error('No such shift. Use list_shifts.');
+        if (s == null) return const ActionOutcome.error('No such shift. Use shift_list.');
         return ActionOutcome.proposal(Proposal(
           title: 'Delete shift "${s.name}"',
           lines: ['${s.userIds.length} people will no longer be on a shift'],
@@ -374,22 +307,19 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
         ));
       },
     ),
-    AssistantAction(
-      name: 'assign_users',
-      description: 'Propose putting people on a shift. A person is on at most one '
-          'shift, so anyone already on another shift is moved. From then on they get '
-          "that shift's reminders and place checks.",
-      params: {
-        'shiftId': const ParamSpec(ParamType.string, 'Shift id from list_shifts.'),
-        'userIds': const ParamSpec(ParamType.stringList, 'Member ids from list_members.'),
+    ActionDef(
+      name: 'add_members',
+      params: const {
+        'shiftId': ParamDef(ParamType.string),
+        'memberIds': ParamDef(ParamType.stringList),
       },
       run: (a) async {
         final shifts = await data.shifts();
         final target = shifts.where((x) => x.id == a['shiftId']).firstOrNull;
-        if (target == null) return const ActionOutcome.error('No such shift. Use list_shifts.');
-        final (ids, err) = await checkUsers(a['userIds']);
+        if (target == null) return const ActionOutcome.error('No such shift. Use shift_list.');
+        final (ids, err) = await checkMembers(a['memberIds']);
         if (err != null) return ActionOutcome.error(err);
-        if (ids.isEmpty) return const ActionOutcome.error('userIds is empty.');
+        if (ids.isEmpty) return const ActionOutcome.error('memberIds is empty.');
         final names = nameOf(await data.members());
         final already = ids.where(target.userIds.contains).toList();
         final toAdd = ids.where((i) => !target.userIds.contains(i)).toList();
@@ -416,18 +346,16 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
         ));
       },
     ),
-    AssistantAction(
-      name: 'remove_users_from_shift',
-      description: 'Propose taking people off a shift (they end up on no shift and '
-          'stop getting its reminders and place checks).',
-      params: {
-        'shiftId': const ParamSpec(ParamType.string, 'Shift id from list_shifts.'),
-        'userIds': const ParamSpec(ParamType.stringList, 'Member ids from list_members.'),
+    ActionDef(
+      name: 'remove_members',
+      params: const {
+        'shiftId': ParamDef(ParamType.string),
+        'memberIds': ParamDef(ParamType.stringList),
       },
       run: (a) async {
         final target = (await data.shifts()).where((x) => x.id == a['shiftId']).firstOrNull;
-        if (target == null) return const ActionOutcome.error('No such shift. Use list_shifts.');
-        final (ids, err) = await checkUsers(a['userIds']);
+        if (target == null) return const ActionOutcome.error('No such shift. Use shift_list.');
+        final (ids, err) = await checkMembers(a['memberIds']);
         if (err != null) return ActionOutcome.error(err);
         final names = nameOf(await data.members());
         final on = ids.where(target.userIds.contains).toList();
@@ -444,39 +372,5 @@ List<AssistantAction> buildAssistantActions(AssistantData data,
         ));
       },
     ),
-    AssistantAction(
-      name: 'team_today',
-      description: "Today's status of the people who report to the owner: punched in, "
-          'punched out, or not punched in.',
-      run: (_) async => ActionOutcome.data({'team': await data.teamToday()}),
-    ),
-    AssistantAction(
-      name: 'member_history',
-      description: "One member's sessions in a month, per day: times, hours, distance, "
-          'visits, auto punch-outs and late / far-from-place flags. Only works for '
-          'people who report to the owner.',
-      params: {
-        'userId': const ParamSpec(ParamType.string, 'Member id from list_members.'),
-        'month': ParamSpec(ParamType.string,
-            'Month as yyyy-MM. Defaults to the current month.',
-            required: false),
-      },
-      run: (a) async {
-        final month = (a['month'] ?? '').toString();
-        final key = RegExp(r'^\d{4}-\d{2}$').hasMatch(month) ? month : null;
-        final id = (a['userId'] ?? '').toString();
-        if ((await data.members()).every((m) => m.id != id)) {
-          return const ActionOutcome.error('Unknown member id. Use list_members.');
-        }
-        try {
-          final days = await data.memberHistory(
-              id, key ?? DateTime.now().toIso8601String().substring(0, 7));
-          return ActionOutcome.data({'days': days, 'count': days.length});
-        } catch (_) {
-          return const ActionOutcome.error(
-              "I can't see that person's history. They may not report to you.");
-        }
-      },
-    ),
-  ];
+  ]);
 }

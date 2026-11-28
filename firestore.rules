@@ -82,9 +82,14 @@ service cloud.firestore {
       }
     }
 
-    // ─── Config/assistant — the AI assistant's settings: read-only for the app ─
+    // ─── Config/assistant — the AI assistant's settings and texts: read-only for the app ─
     match /Config/assistant {
       allow read: if isSignedIn();
+
+      // The text written for the model: one doc per resource.
+      match /resources/{resource} {
+        allow read: if isSignedIn();
+      }
     }
 
     // ─── AI assistant usage: one doc per user per day ────────────────────────

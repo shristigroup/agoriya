@@ -1,0 +1,19 @@
+{
+  "explanation": "Members are the people in the organisation: everyone who joined with the organisation's code. The owner cannot add or edit members here; people join with the code and manage their own details. A member may report to a manager. The owner can see the attendance of people who report to them, directly or indirectly.\nDeleting a member permanently deletes their account and all their data (attendance, visits and photos). It cannot be undone, and it is refused while the member still has people reporting to them.",
+  "actions": {
+    "list": {
+      "description": "List the people in the organisation: id, name and the shift each is on (if any). Use it to find a person by name, and with the filters to answer questions such as who has no shift.",
+      "params": {
+        "withoutShift": "True to list only people who are not on any shift.",
+        "shiftId": "Only people on this shift (id from shift_list).",
+        "nameContains": "Only people whose name contains this text."
+      }
+    },
+    "delete": {
+      "description": "Propose permanently deleting a member's account and all their data. Irreversible, and refused while people still report to them. Only propose it when the owner clearly asks to delete or remove that person.",
+      "params": {
+        "memberId": "Member id from member_list."
+      }
+    }
+  }
+}
