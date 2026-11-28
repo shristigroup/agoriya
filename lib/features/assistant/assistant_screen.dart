@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/local/local_storage_service.dart';
+import '../../services/device_timezone.dart';
 import 'assistant_actions.dart';
 import 'assistant_config.dart';
 import 'assistant_controller.dart';
@@ -44,11 +45,13 @@ class _AssistantScreenState extends State<AssistantScreen> {
       if (mounted) setState(() => _error = 'The assistant is switched off for now.');
       return;
     }
+    final zone = await DeviceTimezone.get() ?? 'UTC';
     final controller = AssistantController(
       llm: FirebaseAiClient(),
       credits: FirestoreCreditStore(user.id),
       config: config,
-      actions: buildAssistantActions(FirestoreAssistantData(user)),
+      ownerTimezone: zone,
+      actions: buildAssistantActions(FirestoreAssistantData(user), ownerTimezone: zone),
     );
     await controller.init();
     controller.addListener(_onChange);

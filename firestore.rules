@@ -42,9 +42,10 @@ service cloud.firestore {
     }
 
     function validShift(d) {
-      return d.keys().hasOnly(['name', 'startMinute', 'endMinute', 'endNextDay',
+      return d.keys().hasOnly(['name', 'timezone', 'startMinute', 'endMinute', 'endNextDay',
                                'inLocation', 'outLocation', 'radiusM', 'userIds',
                                'updatedAt']) &&
+        d.get('timezone', '') is string && d.get('timezone', '').size() <= 64 &&
         d.get('name', '') is string && d.get('name', '').size() <= 60 &&
         d.get('userIds', []) is list && d.get('userIds', []).size() <= 500 &&
         d.get('startMinute', 0) is int &&
@@ -55,9 +56,10 @@ service cloud.firestore {
         d.get('radiusM', 100) >= 20 && d.get('radiusM', 100) <= 5000;
     }
 
-    // Today's date in India (yyyy-MM-dd), the day key of the assistant's usage doc.
-    function istDate() {
-      let t = request.time + duration.value(330, 'm');
+    // Today's date in UTC (yyyy-MM-dd), the day key of the assistant's usage doc:
+    // the same day boundary for everyone.
+    function utcDate() {
+      let t = request.time;
       return string(t.year()) + '-' + (t.month() < 10 ? '0' : '') + string(t.month())
         + '-' + (t.day() < 10 ? '0' : '') + string(t.day());
     }
@@ -88,18 +90,18 @@ service cloud.firestore {
     // ─── AI assistant usage: one doc per user per day ────────────────────────
     // credits = model calls used today; entries = declined / failed requests.
     // The count can only go up by one at a time and never past the limit; the
-    // list can only grow. The day key must be today's date in India.
+    // list can only grow. The day key must be today's date in UTC.
     match /AssistantLog/{userId}/Dates/{date} {
       allow read: if isSignedIn() && request.auth.token.userId == userId;
       allow create: if isSignedIn() && request.auth.token.userId == userId &&
-        date == istDate() &&
+        date == utcDate() &&
         request.resource.data.keys().hasOnly(['credits', 'entries']) &&
         request.resource.data.credits is int &&
         request.resource.data.credits >= 0 && request.resource.data.credits <= 1 &&
         request.resource.data.credits <= assistantLimit() &&
         request.resource.data.entries is list && request.resource.data.entries.size() <= 1;
       allow update: if isSignedIn() && request.auth.token.userId == userId &&
-        date == istDate() &&
+        date == utcDate() &&
         request.resource.data.keys().hasOnly(['credits', 'entries']) &&
         request.resource.data.credits >= resource.data.credits &&
         request.resource.data.credits <= resource.data.credits + 1 &&

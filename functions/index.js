@@ -1023,10 +1023,10 @@ exports.getOrgMembers = onRequest(
 );
 
 // ─── Shift reminders ────────────────────────────────────────────────────────
-// Shifts live at Codes/{code}/Shifts/{id} (fields: see shifts.js). Every day at
-// 00:00 India time a job queues one Cloud Task per reminder (at the shift's
-// start, and shortly before its end) for every shift. The task sends the
-// reminders. Editing a shift queues fresh tasks for what is still ahead today;
+// Shifts live at Codes/{code}/Shifts/{id} (fields: see shifts.js); each has its
+// own timezone. Every day at 00:00 UTC a job queues one Cloud Task per
+// reminder due in the next 36 hours (at the shift's start, and shortly before
+// its end) for every shift. The task sends the reminders. Editing a shift queues fresh tasks for what is still ahead today;
 // a task checks the shift when it runs and does nothing if the shift was
 // deleted or its time was changed after the task was queued.
 const SHIFT_QUEUE = "locations/asia-south1/functions/shiftReminder";
@@ -1034,23 +1034,22 @@ const SHIFT_QUEUE = "locations/asia-south1/functions/shiftReminder";
 const enqueueShiftTask = (payload, opts) =>
   getFunctions().taskQueue(SHIFT_QUEUE).enqueue(payload, opts);
 
-const queueShiftTasks = (code, shiftId, shift, dateStr, now) =>
-  shiftJobs.queueShiftTasks({ enqueue: enqueueShiftTask, code, shiftId, shift, dateStr, now });
+const queueShiftTasks = (code, shiftId, shift, now) =>
+  shiftJobs.queueShiftTasks({ enqueue: enqueueShiftTask, code, shiftId, shift, now });
 
 exports.scheduleShiftTasks = onSchedule(
-  { schedule: "0 0 * * *", timeZone: "Asia/Kolkata", region: "asia-south1" },
+  { schedule: "0 0 * * *", timeZone: "UTC", region: "asia-south1" },
   async () => {
     const now = new Date();
-    const dateStr = shifts.istDateString(now);
     const snap = await db.collectionGroup("Shifts").get();
     for (const doc of snap.docs) {
-      await queueShiftTasks(doc.ref.parent.parent.id, doc.id, doc.data(), dateStr, now);
+      await queueShiftTasks(doc.ref.parent.parent.id, doc.id, doc.data(), now);
     }
-    console.log(`[shifts] queued reminders for ${snap.size} shifts for ${dateStr}`);
+    console.log(`[shifts] queued reminders for ${snap.size} shifts`);
   }
 );
 
-// Queue fresh tasks when a shift is created or its times change. Who is
+// Queue fresh tasks when a shift is created or its times or timezone change. Who is
 // assigned is read when the reminder runs, so assignment changes need nothing.
 exports.onShiftWrite = onDocumentWritten(
   { document: "Codes/{code}/Shifts/{shiftId}", region: "asia-south1" },
@@ -1059,11 +1058,9 @@ exports.onShiftWrite = onDocumentWritten(
     const after = event.data.after.data();
     const before = event.data.before.exists ? event.data.before.data() : null;
     const unchanged = before &&
-      ["startMinute", "endMinute", "endNextDay"].every((k) => before[k] === after[k]);
+      ["startMinute", "endMinute", "endNextDay", "timezone"].every((k) => before[k] === after[k]);
     if (unchanged) return;
-    const now = new Date();
-    await queueShiftTasks(
-      event.params.code, event.params.shiftId, after, shifts.istDateString(now), now);
+    await queueShiftTasks(event.params.code, event.params.shiftId, after, new Date());
   }
 );
 

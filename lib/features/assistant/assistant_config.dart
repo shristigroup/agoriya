@@ -16,6 +16,9 @@ class AssistantConfig {
   /// Replaces the built-in system prompt when set.
   final String? systemPrompt;
 
+  /// Replaces the built-in "how shifts work" text when set.
+  final String? knowledge;
+
   /// Per-action switches: {name: {enabled: bool, description: String}}.
   final Map<String, dynamic> actions;
 
@@ -27,6 +30,7 @@ class AssistantConfig {
     this.promptTimeoutSeconds = 45,
     this.model = defaultModel,
     this.systemPrompt,
+    this.knowledge,
     this.actions = const {},
   });
 
@@ -48,6 +52,9 @@ class AssistantConfig {
           : defaultModel,
       systemPrompt: (m['systemPrompt'] as String?)?.trim().isNotEmpty == true
           ? (m['systemPrompt'] as String).trim()
+          : null,
+      knowledge: (m['knowledge'] as String?)?.trim().isNotEmpty == true
+          ? (m['knowledge'] as String).trim()
           : null,
       actions: m['actions'] is Map ? Map<String, dynamic>.from(m['actions']) : const {},
     );

@@ -9,19 +9,23 @@ const { queueShiftTasks, makeShiftData, runShiftReminder } = require("../shiftJo
 const { atMinute } = require("../shifts");
 
 const quiet = { log() {}, error() {} };
-const ist = (date, hh, mm) => atMinute(date, hh * 60 + mm);
+const ist = (date, hh, mm) => atMinute(date, hh * 60 + mm, "Asia/Kolkata");
+const at = (tz) => (date, hh, mm) => atMinute(date, hh * 60 + mm, tz);
 
 // ─── queueShiftTasks ─────────────────────────────────────────────────────────
+
+const IN = { timezone: "Asia/Kolkata" };
 
 test("queues a task for the start and one before the end, with a unique id", async () => {
   const calls = [];
   const enqueue = async (payload, opts) => calls.push({ payload, opts });
-  const shift = { startMinute: 9 * 60, endMinute: 17 * 60 };
+  const shift = { ...IN, startMinute: 9 * 60, endMinute: 17 * 60 };
   const n = await queueShiftTasks({
-    enqueue, code: "ORG", shiftId: "s1", shift, dateStr: "2026-11-28",
-    now: ist("2026-11-28", 0, 0), log: quiet });
-  assert.equal(n, 2);
-  assert.deepEqual(calls.map((c) => c.payload.kind), ["in", "out"]);
+    enqueue, code: "ORG", shiftId: "s1", shift, now: ist("2026-11-28", 0, 0), log: quiet });
+  // today's two, plus tomorrow's start (the job looks 36 hours ahead; a repeat is harmless)
+  assert.equal(n, 3);
+  assert.deepEqual(calls.map((c) => `${c.payload.date}:${c.payload.kind}`),
+    ["2026-11-28:in", "2026-11-28:out", "2026-11-29:in"]);
   assert.equal(calls[0].opts.scheduleTime.getTime(), ist("2026-11-28", 9, 0).getTime());
   assert.equal(calls[1].opts.scheduleTime.getTime(), ist("2026-11-28", 16, 50).getTime());
   assert.equal(calls[0].opts.id, `s1-2026-11-28-in-${ist("2026-11-28", 9, 0).getTime()}`);
@@ -30,11 +34,45 @@ test("queues a task for the start and one before the end, with a unique id", asy
     expectedAt: ist("2026-11-28", 9, 0).getTime() });
 });
 
+test("a shift in another timezone is queued at its own local time", async () => {
+  const calls = [];
+  const enqueue = async (payload, opts) => calls.push({ payload, opts });
+  const dubai = at("Asia/Dubai");
+  // 09:00 in Dubai (UTC+4) is 05:00 UTC, which is 10:30 in India
+  const shift = { timezone: "Asia/Dubai", startMinute: 9 * 60 };
+  await queueShiftTasks({
+    enqueue, code: "O", shiftId: "s1", shift, now: dubai("2026-11-28", 0, 5), log: quiet });
+  assert.equal(calls[0].opts.scheduleTime.toISOString(), "2026-11-28T05:00:00.000Z");
+  assert.equal(calls[0].payload.date, "2026-11-28");
+});
+
+test("a New York shift keeps its local time across the daylight saving change", async () => {
+  const ny = at("America/New_York");
+  const shift = { timezone: "America/New_York", startMinute: 9 * 60 };
+  const calls = [];
+  const enqueue = async (payload, opts) => calls.push(opts.scheduleTime.toISOString());
+  // 2026-11-01 is the day the clocks go back (EDT -> EST)
+  await queueShiftTasks({ enqueue, code: "O", shiftId: "s", shift, now: ny("2026-10-31", 8, 0), log: quiet });
+  await queueShiftTasks({ enqueue, code: "O", shiftId: "s", shift, now: ny("2026-11-01", 0, 5), log: quiet });
+  assert.ok(calls.includes("2026-10-31T13:00:00.000Z")); // 09:00 EDT
+  assert.ok(calls.includes("2026-11-01T14:00:00.000Z")); // 09:00 EST, an hour later in UTC
+});
+
+test("a night shift's end reminder is queued by the day it started", async () => {
+  const calls = [];
+  const enqueue = async (payload, opts) => calls.push({ payload, opts });
+  const shift = { ...IN, startMinute: 22 * 60, endMinute: 6 * 60, endNextDay: true };
+  await queueShiftTasks({ enqueue, code: "O", shiftId: "s", shift, now: ist("2026-11-28", 0, 0), log: quiet });
+  const out = calls.find((c) => c.payload.kind === "out");
+  assert.equal(out.payload.date, "2026-11-27"); // started on the 27th, ends the morning of the 28th
+  assert.equal(out.opts.scheduleTime.getTime(), ist("2026-11-28", 5, 50).getTime());
+});
+
 test("a second run of the midnight job is harmless: 'already exists' is not an error", async () => {
   const errors = [];
   const enqueue = async () => { const e = new Error("Task already exists"); e.code = "functions/task-already-exists"; throw e; };
   const n = await queueShiftTasks({
-    enqueue, code: "ORG", shiftId: "s1", shift: { startMinute: 600 }, dateStr: "2026-11-28",
+    enqueue, code: "ORG", shiftId: "s1", shift: { ...IN, startMinute: 600 },
     now: ist("2026-11-28", 0, 0), log: { error: (...a) => errors.push(a) } });
   assert.equal(n, 0);
   assert.equal(errors.length, 0);
@@ -49,19 +87,26 @@ test("any other queueing error is logged, and the next reminder is still queued"
     queued.push(payload.kind);
   };
   const n = await queueShiftTasks({
-    enqueue, code: "ORG", shiftId: "s1", shift: { startMinute: 540, endMinute: 1020 },
-    dateStr: "2026-11-28", now: ist("2026-11-28", 0, 0), log: { error: (...a) => errors.push(a) } });
-  assert.equal(n, 1);
-  assert.deepEqual(queued, ["out"]);
+    enqueue, code: "ORG", shiftId: "s1", shift: { ...IN, startMinute: 540, endMinute: 1020 },
+    now: ist("2026-11-28", 0, 0), log: { error: (...a) => errors.push(a) } });
+  assert.equal(n, 2); // today's end, and tomorrow's start
+  assert.deepEqual(queued, ["out", "in"]);
   assert.match(errors[0].join(" "), /could not queue in/);
 });
 
-test("nothing is queued for a place-only shift or for reminders over an hour late", async () => {
+test("nothing is queued for a place-only shift or for a reminder over an hour late", async () => {
   const enqueue = async () => assert.fail("should not queue");
-  assert.equal(await queueShiftTasks({ enqueue, code: "O", shiftId: "s", shift: { inLocation: {} },
-    dateStr: "2026-11-28", now: ist("2026-11-28", 0, 0), log: quiet }), 0);
-  assert.equal(await queueShiftTasks({ enqueue, code: "O", shiftId: "s", shift: { startMinute: 540 },
-    dateStr: "2026-11-28", now: ist("2026-11-28", 11, 0), log: quiet }), 0);
+  assert.equal(await queueShiftTasks({ enqueue, code: "O", shiftId: "s", shift: { ...IN, inLocation: {} },
+    now: ist("2026-11-28", 0, 0), log: quiet }), 0);
+  assert.equal(await queueShiftTasks({ enqueue, code: "O", shiftId: "s", shift: { ...IN, startMinute: 540 },
+    now: ist("2026-11-28", 11, 0), log: quiet }), 0);
+});
+
+test("a shift saved without a timezone is treated as India time", async () => {
+  const calls = [];
+  await queueShiftTasks({ enqueue: async (p, o) => calls.push(o.scheduleTime.getTime()),
+    code: "O", shiftId: "s", shift: { startMinute: 540 }, now: ist("2026-11-28", 0, 0), log: quiet });
+  assert.equal(calls[0], ist("2026-11-28", 9, 0).getTime());
 });
 
 // ─── runShiftReminder, with plain fakes ──────────────────────────────────────
@@ -84,7 +129,7 @@ const job = (kind, shift) => ({
   code: "ORG", shiftId: "s1", kind, date: DAY,
   expectedAt: kind === "in" ? ist(DAY, 9, 0).getTime() : ist(DAY, 17, 50).getTime(),
 });
-const dayShift = { name: "Morning", startMinute: 540, endMinute: 1080, userIds: ["a", "b", "c", "d"] };
+const dayShift = { name: "Morning", timezone: "Asia/Kolkata", startMinute: 540, endMinute: 1080, userIds: ["a", "b", "c", "d"] };
 
 test("punch-in reminder: only people with no session today and none open", async () => {
   const { sent, deps } = fakes({
@@ -138,7 +183,7 @@ test("a deleted shift, or one edited after the task was queued, sends nothing", 
 });
 
 test("a night shift's punch-out reminder the next morning finds the session from last night", async () => {
-  const night = { name: "Night", startMinute: 22 * 60, endMinute: 6 * 60, endNextDay: true, userIds: ["a"] };
+  const night = { name: "Night", timezone: "Asia/Kolkata", startMinute: 22 * 60, endMinute: 6 * 60, endNextDay: true, userIds: ["a"] };
   const { sent, deps } = fakes({
     shift: night,
     sessions: { a: [{ id: "2026-11-28_22:05:00", isPunchedIn: true }] },

@@ -4,7 +4,7 @@ import 'package:agoriya/features/assistant/assistant_config.dart';
 import 'package:agoriya/features/assistant/assistant_controller.dart';
 import 'package:agoriya/features/assistant/assistant_models.dart';
 import 'package:agoriya/features/assistant/credit_store.dart';
-import 'package:agoriya/features/assistant/ist_date.dart';
+import 'package:agoriya/features/assistant/utc_date.dart';
 import 'package:agoriya/features/assistant/llm_client.dart';
 
 /// A model that plays back scripted turns (or runs a function for each call).
@@ -13,6 +13,7 @@ class FakeLlm implements LlmClient {
   int calls = 0;
   bool cancelled = false;
   List<List<Turn>> seen = [];
+  String? lastSystemPrompt;
   FakeLlm(this.script);
 
   @override
@@ -21,6 +22,7 @@ class FakeLlm implements LlmClient {
       required String model,
       required List<ToolSpec> tools}) {
     seen.add(List.of(history));
+    lastSystemPrompt = systemPrompt;
     final i = calls++;
     return script[i < script.length ? i : script.length - 1](history);
   }
@@ -252,7 +254,7 @@ void main() {
   });
 
   test('a new day starts a fresh chat and refreshes credits', () async {
-    var now = DateTime.utc(2026, 11, 28, 10, 0); // 15:30 IST on the 28th
+    var now = DateTime.utc(2026, 11, 28, 22, 0); // the 28th, UTC
     final credits = FakeCredits(40);
     final llm = FakeLlm([(_) => say('a'), (_) => say('b')]);
     final c = make(llm, credits: credits, now: () => now);
@@ -260,7 +262,7 @@ void main() {
     await c.send('today');
     expect(c.messages.any((m) => m.text == 'today'), true);
     credits.used = 0;
-    now = DateTime.utc(2026, 11, 28, 19, 0); // 00:30 IST on the 29th
+    now = DateTime.utc(2026, 11, 29, 0, 30); // just after midnight UTC
     await c.send('tomorrow');
     expect(c.messages.any((m) => m.text == 'today'), false);
     expect(c.messages.any((m) => m.text == 'New day, starting a fresh chat.'), true);
@@ -369,9 +371,39 @@ void main() {
     expect(lastText(c), 'back');
   });
 
-  test('IST date key flips at 00:00 India time (the rules use the same rule)', () {
-    expect(istDateString(DateTime.utc(2026, 11, 28, 18, 29)), '2026-11-28');
-    expect(istDateString(DateTime.utc(2026, 11, 28, 18, 30)), '2026-11-29');
-    expect(istDateString(DateTime.utc(2026, 12, 31, 19, 0)), '2027-01-01');
+  test('the day key is the UTC date (the rules use the same boundary)', () {
+    expect(utcDateString(DateTime.utc(2026, 11, 28, 23, 59)), '2026-11-28');
+    expect(utcDateString(DateTime.utc(2026, 11, 29, 0, 0)), '2026-11-29');
+    expect(utcDateString(DateTime.utc(2026, 12, 31, 23, 59)), '2026-12-31');
+    expect(utcDateString(DateTime.utc(2027, 1, 1, 0, 0)), '2027-01-01');
   });
+
+  test('the model is given the shift knowledge, the owner timezone and the current time', () async {
+    final llm = FakeLlm([(_) => say('ok')]);
+    final c = AssistantController(
+      llm: llm,
+      credits: FakeCredits(),
+      config: const AssistantConfig(),
+      actions: const [],
+      ownerTimezone: 'Asia/Kolkata',
+      now: () => DateTime.utc(2026, 11, 28, 10, 0),
+    );
+    await c.init();
+    await c.send('how do shifts work?');
+    final p = llm.lastSystemPrompt!;
+    expect(p, contains('How shifts work'));
+    expect(p, contains('get a notification when the shift starts'));
+    expect(p, contains("Owner's timezone: Asia/Kolkata"));
+    expect(p, contains('Now: 2026-11-28'));
+  });
+
+  test('a custom knowledge text replaces the built-in one', () async {
+    final llm = FakeLlm([(_) => say('ok')]);
+    final c = make(llm, config: const AssistantConfig(knowledge: 'Shifts are magic.'));
+    await c.init();
+    await c.send('x');
+    expect(llm.lastSystemPrompt, contains('Shifts are magic.'));
+    expect(llm.lastSystemPrompt, isNot(contains('get a notification when the shift starts')));
+  });
+
 }

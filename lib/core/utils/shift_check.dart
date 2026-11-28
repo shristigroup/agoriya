@@ -50,7 +50,11 @@ ShiftCheck evaluateShift({
   required bool isPunchIn,
   required DateTime now,
   KnownPosition? position,
+  String? deviceTimezone,
 }) {
+  // Late / early are worked out on the phone's own clock, so they are only
+  // judged when that clock is in the shift's timezone (unknown counts as a match).
+  final sameZone = deviceTimezone == null || deviceTimezone == shift.timezone;
   final target = isPunchIn ? shift.inLocation : shift.effectiveOutLocation;
   final geo = Geofence.check(
     target: target,
@@ -62,8 +66,8 @@ ShiftCheck evaluateShift({
   );
   return ShiftCheck(
     geo: geo,
-    lateMinutes: isPunchIn ? ShiftTime.lateMinutes(shift, now) : 0,
-    earlyMinutes: isPunchIn ? 0 : ShiftTime.earlyMinutes(shift, now),
+    lateMinutes: isPunchIn && sameZone ? ShiftTime.lateMinutes(shift, now) : 0,
+    earlyMinutes: !isPunchIn && sameZone ? ShiftTime.earlyMinutes(shift, now) : 0,
     target: target,
   );
 }

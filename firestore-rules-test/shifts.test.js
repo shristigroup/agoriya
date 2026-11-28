@@ -17,8 +17,8 @@ before(async () => {
 after(async () => env && env.cleanup());
 
 const as = (userId) => env.authenticatedContext("auth-" + userId, { userId }).firestore();
-const ist = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
-const shift = (extra = {}) => ({ name: "Morning", startMinute: 540, endMinute: 1080, userIds: ["member"], ...extra });
+const utcDay = () => new Date().toISOString().slice(0, 10);
+const shift = (extra = {}) => ({ name: "Morning", timezone: "Asia/Kolkata", startMinute: 540, endMinute: 1080, userIds: ["member"], ...extra });
 
 beforeEach(async () => {
   await env.clearFirestore();
@@ -66,6 +66,7 @@ test("a shift must have sensible fields", async () => {
   await assertFails(setDoc(doc(db, "Codes/ORG1/Shifts/bad2"), shift({ endMinute: -1 })));
   await assertFails(setDoc(doc(db, "Codes/ORG1/Shifts/bad3"), shift({ radiusM: 5 })));
   await assertFails(setDoc(doc(db, "Codes/ORG1/Shifts/bad4"), shift({ evil: true })));
+  await assertFails(setDoc(doc(db, "Codes/ORG1/Shifts/bad5"), shift({ timezone: 5 })));
   // a location-only shift (no times) is fine
   await assertSucceeds(setDoc(doc(db, "Codes/ORG1/Shifts/ok"), {
     name: "Office", inLocation: { lat: 21.2, lng: 81.6, name: "HQ" }, radiusM: 100, userIds: [] }));
@@ -91,7 +92,7 @@ test("Config/app is still server-only", async () => {
 
 // ─── Assistant credits ───────────────────────────────────────────────────────
 
-const usage = (userId, date = ist()) => doc(as(userId), `AssistantLog/${userId}/Dates/${date}`);
+const usage = (userId, date = utcDay()) => doc(as(userId), `AssistantLog/${userId}/Dates/${date}`);
 
 test("credits start at 0 or 1 and go up by one", async () => {
   await assertSucceeds(setDoc(usage("owner"), { credits: 1, entries: [] }));
@@ -123,8 +124,8 @@ test("only today's usage doc can be written", async () => {
 
 test("one user cannot touch another user's credits, and nobody can delete them", async () => {
   await assertSucceeds(setDoc(usage("owner"), { credits: 1, entries: [] }));
-  await assertFails(setDoc(doc(as("member"), `AssistantLog/owner/Dates/${ist()}`), { credits: 0, entries: [] }));
-  await assertFails(getDoc(doc(as("member"), `AssistantLog/owner/Dates/${ist()}`)));
+  await assertFails(setDoc(doc(as("member"), `AssistantLog/owner/Dates/${utcDay()}`), { credits: 0, entries: [] }));
+  await assertFails(getDoc(doc(as("member"), `AssistantLog/owner/Dates/${utcDay()}`)));
   await assertSucceeds(getDoc(usage("owner")));
   await assertFails(deleteDoc(usage("owner")));
 });

@@ -58,4 +58,14 @@ void main() {
     expect(c.needsWarning, false);
     expect(evaluateShift(shift: shift, isPunchIn: true, now: t(9, 0)).needsWarning, false);
   });
+
+  test('late and early are not judged when the phone is in another timezone, but the distance still is', () {
+    final late = evaluateShift(
+        shift: shift, isPunchIn: true, now: t(11, 0), position: far, deviceTimezone: 'Europe/London');
+    expect(late.lateMinutes, 0);
+    expect(late.needsWarning, true);
+    final same = evaluateShift(
+        shift: shift, isPunchIn: true, now: t(11, 0), position: near, deviceTimezone: shift.timezone);
+    expect(same.lateMinutes, 120);
+  });
 }

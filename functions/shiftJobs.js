@@ -4,19 +4,19 @@
 const admin = require("firebase-admin");
 const shifts = require("./shifts");
 
-// Queue the reminders still ahead for the shift day that starts on dateStr.
+// Queue the reminders due soon for this shift (see shifts.dueTasks).
 // `enqueue(payload, { scheduleTime, id })` is the Cloud Tasks call.
-async function queueShiftTasks({ enqueue, code, shiftId, shift, dateStr, now, log = console }) {
+async function queueShiftTasks({ enqueue, code, shiftId, shift, now, log = console }) {
   let queued = 0;
-  for (const t of shifts.dueTasks(shift, dateStr, now)) {
+  for (const t of shifts.dueTasks(shift, now)) {
     try {
       await enqueue(
-        { code, shiftId, kind: t.kind, date: dateStr, expectedAt: t.expectedAt },
+        { code, shiftId, kind: t.kind, date: t.dateStr, expectedAt: t.expectedAt },
         {
           scheduleTime: t.scheduleTime,
           // Unique per shift, day, kind and time: an edit makes a new task, and
           // the midnight job can run twice without queueing a duplicate.
-          id: `${shiftId}-${dateStr}-${t.kind}-${t.expectedAt}`,
+          id: `${shiftId}-${t.dateStr}-${t.kind}-${t.expectedAt}`,
         }
       );
       queued++;

@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'assistant_config.dart';
 import 'assistant_models.dart';
 import 'credit_store.dart';
-import 'ist_date.dart';
+import 'utc_date.dart';
 import 'llm_client.dart';
 
 const String kDefaultSystemPrompt = '''
@@ -16,8 +16,23 @@ Rules:
 - Times are India time. When you confirm a time, write it in 24-hour form (09:30). If a time is ambiguous (for example just "6"), ask.
 - If two people could match a name, ask which one. Use people's names in replies, never their ids.
 - To use a place in a shift, call find_place first, and ask the owner to pick when it is not obvious. Use only coordinates returned by find_place.
+- Every shift has a timezone and its times are on a clock in that zone. For a new shift use the owner's timezone (given below) unless the owner says the team is somewhere else; then use that place's IANA timezone (for example Asia/Dubai). Always say which timezone you used when you propose a shift, so the owner can correct it.
+- When asked how shifts or the app work, answer only from the section "How shifts work" below and the action descriptions. If it is not covered there, say you are not sure instead of guessing.
 - If the request is not something the actions can do, call cannot_help with a short reason, then tell the owner in one or two sentences what you can do instead.
 - Keep replies short and plain. Reply in the language the owner writes in.
+''';
+
+/// What the assistant may say about how shifts behave. Keep it in step with the
+/// app and the reminder functions; the Config/assistant `knowledge` field
+/// replaces it without a release.
+const String kShiftKnowledge = '''
+How shifts work:
+- A shift is a working-hours and/or place rule for a group of people. It can have a start and end time (in the shift's own timezone; a night shift can end the next day), a punch-in place, an optional different punch-out place, and a radius (100 m unless set). Each person is on at most one shift.
+- Reminders: if a shift has times, people on it who have not punched in get a notification when the shift starts, and people still punched in get one about 10 minutes before it ends. Tapping the notification opens punch in or punch out.
+- Place check: if a shift has a place, anyone who punches in or out farther than the radius from it (judged from the phone's last known location, if it is recent) sees a warning with "Open Google Maps" and "Continue". If they continue, their manager is told and the day shows in red in their History.
+- Late and early: punching in more than 10 minutes after the start, or out more than 10 minutes before the end, is also flagged to the manager and shown in red in History. This is judged only when the person's phone is in the shift's timezone.
+- A shift with only a place and no times sends no reminders but still checks the place.
+- Nothing changes until the owner taps Confirm on the card. Shifts are created and changed here in the assistant.
 ''';
 
 const String kOpeningMessage =
@@ -36,14 +51,18 @@ class AssistantController extends ChangeNotifier {
     required this.credits,
     required this.config,
     required List<AssistantAction> actions,
+    this.ownerTimezone = 'UTC',
     DateTime Function()? now,
   })  : _actions = {for (final a in actions) a.name: a},
         _now = now ?? DateTime.now {
-    _chatDate = istDateString(_now());
+    _chatDate = utcDateString(_now());
   }
 
   /// How many of the owner's recent messages are sent to the model.
   static const int maxPromptsSent = 10;
+
+  /// The owner's own timezone (IANA name); "now" and new shifts use it.
+  final String ownerTimezone;
 
   final LlmClient llm;
   final CreditStore credits;
@@ -159,9 +178,12 @@ class AssistantController extends ChangeNotifier {
       if (!allowed) {
         creditsLeft = 0;
         _truncate(afterUser);
+        final reset = _resetTimeLocal();
         _say(calls == 0
-            ? "You've used all of today's AI credits. Please come back tomorrow."
-            : "I ran out of today's AI credits before finishing. Please come back tomorrow.");
+            ? "You've used all of today's AI credits. They reset at $reset your time "
+                '(00:00 UTC), so please come back tomorrow.'
+            : "I ran out of today's AI credits before finishing. They reset at $reset "
+                'your time (00:00 UTC), so please come back tomorrow.');
         return;
       }
       calls++;
@@ -292,7 +314,7 @@ class AssistantController extends ChangeNotifier {
 
   /// Each day starts a fresh chat (and the credits are a new day's too).
   Future<void> _resetIfNewDay() async {
-    final today = istDateString(_now());
+    final today = utcDateString(_now());
     if (today == _chatDate) return;
     _chatDate = today;
     _history.clear();
@@ -306,11 +328,19 @@ class AssistantController extends ChangeNotifier {
   // ── What is sent to the model ─────────────────────────────────────────────
 
   String _systemPrompt() {
-    final t = _now().toUtc().add(const Duration(hours: 5, minutes: 30));
-    final hh = t.hour.toString().padLeft(2, '0');
-    final mm = t.minute.toString().padLeft(2, '0');
+    final t = _now().toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
     return '${config.systemPrompt ?? kDefaultSystemPrompt}\n'
-        'Now: ${istDateString(_now())} $hh:$mm India time.';
+        '${config.knowledge ?? kShiftKnowledge}\n'
+        "Owner's timezone: $ownerTimezone. "
+        'Now: ${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)} there.';
+  }
+
+  /// When the credits reset (00:00 UTC), on the owner's clock, as HH:mm.
+  String _resetTimeLocal() {
+    final n = _now().toUtc();
+    final reset = DateTime.utc(n.year, n.month, n.day + 1).toLocal();
+    return '${reset.hour.toString().padLeft(2, '0')}:${reset.minute.toString().padLeft(2, '0')}';
   }
 
   List<ToolSpec> _toolSpecs() => [

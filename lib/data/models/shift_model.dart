@@ -36,8 +36,14 @@ class ShiftLocation {
 class ShiftModel {
   static const int defaultRadiusM = 100;
 
+  /// For a shift saved without a timezone.
+  static const String defaultTimezone = 'Asia/Kolkata';
+
   final String id;
   final String name;
+
+  /// IANA name (e.g. "Asia/Kolkata"): the times below are on a clock in this zone.
+  final String timezone;
   final int? startMinute;
   final int? endMinute;
   final bool endNextDay;
@@ -49,6 +55,7 @@ class ShiftModel {
   const ShiftModel({
     required this.id,
     required this.name,
+    this.timezone = defaultTimezone,
     this.startMinute,
     this.endMinute,
     this.endNextDay = false,
@@ -64,6 +71,9 @@ class ShiftModel {
   factory ShiftModel.fromMap(String id, Map<String, dynamic> m) => ShiftModel(
         id: id,
         name: m['name'] as String? ?? '',
+        timezone: (m['timezone'] as String?)?.isNotEmpty == true
+            ? m['timezone'] as String
+            : defaultTimezone,
         startMinute: (m['startMinute'] as num?)?.toInt(),
         endMinute: (m['endMinute'] as num?)?.toInt(),
         endNextDay: m['endNextDay'] as bool? ?? false,
@@ -82,6 +92,7 @@ class ShiftModel {
 
   Map<String, dynamic> toMap() => {
         'name': name,
+        'timezone': timezone,
         if (startMinute != null) 'startMinute': startMinute,
         if (endMinute != null) 'endMinute': endMinute,
         if (endNextDay) 'endNextDay': true,
@@ -93,6 +104,7 @@ class ShiftModel {
 
   ShiftModel copyWith({
     String? name,
+    String? timezone,
     int? startMinute,
     int? endMinute,
     bool? endNextDay,
@@ -107,6 +119,7 @@ class ShiftModel {
       ShiftModel(
         id: id,
         name: name ?? this.name,
+        timezone: timezone ?? this.timezone,
         startMinute: clearTimes ? null : (startMinute ?? this.startMinute),
         endMinute: clearTimes ? null : (endMinute ?? this.endMinute),
         endNextDay: clearTimes ? false : (endNextDay ?? this.endNextDay),

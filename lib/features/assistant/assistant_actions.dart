@@ -20,7 +20,8 @@ String fmtHhmm(int m) =>
 /// The actions the assistant may ask for. Reads return data; writes return a
 /// proposal that runs only when the owner taps Confirm. Places come only from
 /// find_place (referred to by id), so the model cannot invent coordinates.
-List<AssistantAction> buildAssistantActions(AssistantData data) {
+List<AssistantAction> buildAssistantActions(AssistantData data,
+    {String ownerTimezone = ShiftModel.defaultTimezone}) {
   final places = <String, PlaceResult>{};
   var placeCounter = 0;
 
@@ -38,6 +39,11 @@ List<AssistantAction> buildAssistantActions(AssistantData data) {
     return (ids.toSet().toList(), null);
   }
 
+  /// An IANA zone name such as Asia/Kolkata or Europe/London. Only the shape is
+  /// checked here; the server falls back to India time for a name it does not know.
+  bool validTimezone(String z) =>
+      z == 'UTC' || RegExp(r'^[A-Za-z]+(?:[_\-][A-Za-z]+)*(?:/[A-Za-z0-9_+\-]+)+$').hasMatch(z);
+
   ShiftLocation? place(String? id) {
     final p = id == null ? null : places[id];
     return p == null
@@ -51,6 +57,7 @@ List<AssistantAction> buildAssistantActions(AssistantData data) {
   Map<String, dynamic> shiftJson(ShiftModel s, Map<String, String> names) => {
         'id': s.id,
         'name': s.name,
+        'timezone': s.timezone,
         if (s.hasTimes) 'time': s.timeLabel,
         if (s.inLocation != null) 'punchInPlace': s.inLocation!.name,
         'punchOutPlace': s.outLocation?.name ?? (s.inLocation != null ? 'same as punch-in' : null),
@@ -147,9 +154,15 @@ List<AssistantAction> buildAssistantActions(AssistantData data) {
     AssistantAction(
       name: 'create_shift',
       description: 'Propose a new shift. All fields except name are optional: a '
-          'shift may have times, places, or both, and people to put on it.',
+          'shift may have times, places, or both, and people to put on it. Once the '
+          'owner confirms, people on a shift with times get a reminder when it starts '
+          '(if they have not punched in) and shortly before it ends (if still punched '
+          'in), and anyone punching in or out far from its place is warned.',
       params: {
         'name': const ParamSpec(ParamType.string, 'Shift name, for example Morning.'),
+        'timezone': optStr('IANA timezone the shift times are in, for example '
+            'Asia/Kolkata. Leave empty for the owner\'s own timezone; set it when '
+            'the owner says the team is somewhere else.'),
         'start': optStr('Start time, 24-hour HH:MM, India time.'),
         'end': optStr('End time, 24-hour HH:MM, India time.'),
         'endsNextDay': const ParamSpec(ParamType.boolean,
@@ -193,12 +206,20 @@ List<AssistantAction> buildAssistantActions(AssistantData data) {
         if (radius < 20 || radius > 5000) {
           return const ActionOutcome.error('radiusM must be between 20 and 5000.');
         }
+        final zone = (a['timezone'] ?? '').toString().trim().isEmpty
+            ? ownerTimezone
+            : a['timezone'].toString().trim();
+        if (!validTimezone(zone)) {
+          return const ActionOutcome.error(
+              'timezone must be an IANA name such as Asia/Kolkata or Asia/Dubai.');
+        }
         final (ids, err) = await checkUsers(a['userIds']);
         if (err != null) return ActionOutcome.error(err);
 
         final shift = ShiftModel(
           id: '',
           name: name,
+          timezone: zone,
           startMinute: start,
           endMinute: end,
           endNextDay: a['endsNextDay'] == true,
@@ -224,6 +245,8 @@ List<AssistantAction> buildAssistantActions(AssistantData data) {
           title: 'Create shift "$name"',
           lines: [
             if (shift.hasTimes) 'Time: ${shift.timeLabel}' else 'No times, so no reminders',
+            if (shift.hasTimes)
+              'Timezone: $zone${zone == ownerTimezone ? ' (your phone\'s timezone)' : ''}',
             'Punch-in place: ${placeLine(inLoc)}',
             if (inLoc != null)
               'Punch-out place: ${outLoc == null ? 'same place' : placeLine(outLoc)}',
@@ -241,11 +264,13 @@ List<AssistantAction> buildAssistantActions(AssistantData data) {
     ),
     AssistantAction(
       name: 'update_shift',
-      description: "Propose changes to an existing shift's name, times or places. "
-          'Only pass what changes.',
+      description: "Propose changes to an existing shift's name, times, timezone or "
+          'places. Only pass what changes. Reminders and place checks follow the '
+          'new settings once the owner confirms.',
       params: {
         'shiftId': const ParamSpec(ParamType.string, 'Shift id from list_shifts.'),
         'name': optStr('New name.'),
+        'timezone': optStr('New IANA timezone for the shift times, for example Asia/Dubai.'),
         'start': optStr('New start time, 24-hour HH:MM.'),
         'end': optStr('New end time, 24-hour HH:MM.'),
         'endsNextDay': const ParamSpec(ParamType.boolean,
@@ -289,7 +314,13 @@ List<AssistantAction> buildAssistantActions(AssistantData data) {
             shifts.any((s) => s.id != current.id && s.name.toLowerCase() == newName.toLowerCase())) {
           return ActionOutcome.error('A shift called "$newName" already exists.');
         }
+        final newZone = a['timezone']?.toString().trim();
+        if (newZone != null && newZone.isNotEmpty && !validTimezone(newZone)) {
+          return const ActionOutcome.error(
+              'timezone must be an IANA name such as Asia/Kolkata or Asia/Dubai.');
+        }
         final updated = current.copyWith(
+          timezone: (newZone == null || newZone.isEmpty) ? null : newZone,
           name: (newName == null || newName.isEmpty) ? null : newName,
           startMinute: start,
           endMinute: end,
@@ -306,6 +337,8 @@ List<AssistantAction> buildAssistantActions(AssistantData data) {
           title: 'Update shift "${current.name}"',
           lines: [
             if (updated.name != current.name) 'Name: ${current.name} → ${updated.name}',
+            if (updated.timezone != current.timezone)
+              'Timezone: ${current.timezone} → ${updated.timezone}',
             if (updated.timeLabel != current.timeLabel)
               'Time: ${current.timeLabel.isEmpty ? 'none' : current.timeLabel} → '
                   '${updated.timeLabel.isEmpty ? 'none' : updated.timeLabel}',
@@ -325,7 +358,8 @@ List<AssistantAction> buildAssistantActions(AssistantData data) {
     ),
     AssistantAction(
       name: 'delete_shift',
-      description: 'Propose deleting a shift. The people on it become unassigned.',
+      description: 'Propose deleting a shift. The people on it become unassigned, '
+          'so they stop getting its reminders and place checks.',
       params: {'shiftId': const ParamSpec(ParamType.string, 'Shift id from list_shifts.')},
       run: (a) async {
         final s = (await data.shifts()).where((x) => x.id == a['shiftId']).firstOrNull;
@@ -343,7 +377,8 @@ List<AssistantAction> buildAssistantActions(AssistantData data) {
     AssistantAction(
       name: 'assign_users',
       description: 'Propose putting people on a shift. A person is on at most one '
-          'shift, so anyone already on another shift is moved.',
+          'shift, so anyone already on another shift is moved. From then on they get '
+          "that shift's reminders and place checks.",
       params: {
         'shiftId': const ParamSpec(ParamType.string, 'Shift id from list_shifts.'),
         'userIds': const ParamSpec(ParamType.stringList, 'Member ids from list_members.'),
@@ -383,7 +418,8 @@ List<AssistantAction> buildAssistantActions(AssistantData data) {
     ),
     AssistantAction(
       name: 'remove_users_from_shift',
-      description: 'Propose taking people off a shift (they end up on no shift).',
+      description: 'Propose taking people off a shift (they end up on no shift and '
+          'stop getting its reminders and place checks).',
       params: {
         'shiftId': const ParamSpec(ParamType.string, 'Shift id from list_shifts.'),
         'userIds': const ParamSpec(ParamType.stringList, 'Member ids from list_members.'),

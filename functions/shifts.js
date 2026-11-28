@@ -1,24 +1,61 @@
 // Pure helpers for shift reminders and anomaly text. Kept free of Firebase so
-// they can be unit-tested (functions/test/shifts.test.js).
+// they can be tested (see test/shiftJobs.test.js).
 //
 // A shift doc (Codes/{code}/Shifts/{id}) looks like:
-//   { name, startMinute?, endMinute?, endNextDay?, userIds: [...],
+//   { name, timezone, startMinute?, endMinute?, endNextDay?, userIds: [...],
 //     inLocation?: {lat, lng, name, address}, outLocation?, radiusM }
-// startMinute / endMinute are minutes after midnight, India time. A shift with
-// no times (location only) sends no reminders.
+// startMinute / endMinute are minutes after midnight in the shift's own
+// timezone (an IANA name such as "Asia/Kolkata", chosen by the owner when the
+// shift is created). A shift with no times (location only) sends no reminders.
 
-const IST_OFFSET_MS = 330 * 60 * 1000;
+const DEFAULT_TIMEZONE = "Asia/Kolkata"; // a shift saved without a (valid) timezone
 // The punch-out reminder goes this long BEFORE the shift ends.
 const OUT_LEAD_MINUTES = 10;
 // A reminder that is already this late (scheduler outage, a shift edited just
 // after its time) is no use any more and is skipped.
 const MAX_LATE_MS = 60 * 60 * 1000;
+// How far ahead the daily job queues reminders.
+const HORIZON_MS = 36 * 60 * 60 * 1000;
 
 const isMinute = (v) => Number.isInteger(v) && v >= 0 && v < 1440;
 
-// "2026-11-28" for the given instant, as read on an India clock.
-function istDateString(date) {
-  return new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+function isValidTimeZone(tz) {
+  if (typeof tz !== "string" || !tz) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function shiftTimezone(shift) {
+  return shift && isValidTimeZone(shift.timezone) ? shift.timezone : DEFAULT_TIMEZONE;
+}
+
+function zonedParts(date, tz) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit",
+  }).formatToParts(date);
+  const o = {};
+  for (const p of parts) o[p.type] = p.value;
+  return o;
+}
+
+// "2026-11-28": the date on a clock in `tz` at this instant.
+function zonedDateString(date, tz) {
+  const p = zonedParts(date, tz);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+// How far `tz` is ahead of UTC at this instant, in ms.
+function offsetMs(tz, date) {
+  const p = zonedParts(date, tz);
+  const hour = Number(p.hour) === 24 ? 0 : Number(p.hour);
+  const asUtc = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), hour,
+    Number(p.minute), Number(p.second));
+  return asUtc - Math.floor(date.getTime() / 1000) * 1000;
 }
 
 function addDays(dateStr, n) {
@@ -27,37 +64,48 @@ function addDays(dateStr, n) {
   return d.toISOString().slice(0, 10);
 }
 
-// The instant that is `minute` minutes after midnight, India time, on dateStr.
-function atMinute(dateStr, minute) {
-  return new Date(Date.parse(`${dateStr}T00:00:00Z`) + minute * 60000 - IST_OFFSET_MS);
+// The instant when a clock in `tz` reads `minute` minutes after midnight on dateStr.
+function atMinute(dateStr, minute, tz) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const guess = Date.UTC(y, m - 1, d, 0, minute);
+  let t = guess - offsetMs(tz, new Date(guess));
+  t = guess - offsetMs(tz, new Date(t)); // once more, in case the offset changed in between
+  return new Date(t);
 }
 
-// When this shift's reminders are due for the shift day that STARTS on
-// dateStr. A shift that ends next day (a night shift) has its punch-out
-// reminder on the following morning.
+// When this shift's reminders are due for the shift day that STARTS on dateStr
+// (a date in the shift's timezone). A shift that ends next day (a night shift)
+// has its punch-out reminder on the following morning.
 function reminderTimes(shift, dateStr) {
+  const tz = shiftTimezone(shift);
   const times = {};
-  if (isMinute(shift.startMinute)) times.in = atMinute(dateStr, shift.startMinute);
+  if (isMinute(shift.startMinute)) times.in = atMinute(dateStr, shift.startMinute, tz);
   if (isMinute(shift.endMinute)) {
     const endDay = shift.endNextDay ? addDays(dateStr, 1) : dateStr;
     times.out = new Date(
-      atMinute(endDay, shift.endMinute).getTime() - OUT_LEAD_MINUTES * 60000);
+      atMinute(endDay, shift.endMinute, tz).getTime() - OUT_LEAD_MINUTES * 60000);
   }
   return times;
 }
 
-// Tasks to queue now for the shift day starting on dateStr:
-// [{ kind: "in" | "out", expectedAt: ms, scheduleTime: Date }].
-function dueTasks(shift, dateStr, now) {
+// Reminders to queue now, for any shift day whose reminder falls between an
+// hour ago and the next 36 hours:
+// [{ kind: "in" | "out", dateStr, expectedAt: ms, scheduleTime: Date }].
+function dueTasks(shift, now) {
+  const tz = shiftTimezone(shift);
+  const today = zonedDateString(now, tz);
   const tasks = [];
-  const times = reminderTimes(shift, dateStr);
-  for (const kind of ["in", "out"]) {
-    const at = times[kind];
-    if (!at) continue;
-    if (at.getTime() >= now.getTime()) {
-      tasks.push({ kind, expectedAt: at.getTime(), scheduleTime: at });
-    } else if (now.getTime() - at.getTime() <= MAX_LATE_MS) {
-      tasks.push({ kind, expectedAt: at.getTime(), scheduleTime: now });
+  for (const dateStr of [-1, 0, 1, 2].map((n) => addDays(today, n))) {
+    const times = reminderTimes(shift, dateStr);
+    for (const kind of ["in", "out"]) {
+      const at = times[kind];
+      if (!at) continue;
+      const ahead = at.getTime() - now.getTime();
+      if (ahead < -MAX_LATE_MS || ahead > HORIZON_MS) continue;
+      tasks.push({
+        kind, dateStr, expectedAt: at.getTime(),
+        scheduleTime: ahead >= 0 ? at : now,
+      });
     }
   }
   return tasks;
@@ -87,6 +135,7 @@ function anomalyText(a) {
 }
 
 module.exports = {
-  OUT_LEAD_MINUTES, MAX_LATE_MS, istDateString, addDays, atMinute,
+  DEFAULT_TIMEZONE, OUT_LEAD_MINUTES, MAX_LATE_MS, HORIZON_MS,
+  isValidTimeZone, shiftTimezone, zonedDateString, addDays, atMinute,
   reminderTimes, dueTasks, isStale, anomalyText,
 };

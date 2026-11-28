@@ -1,5 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'ist_date.dart';
+import 'utc_date.dart';
 
 /// Today's AI credits (one per model call) and the log of requests the
 /// assistant could not handle. Stored at AssistantLog/{userId}/Dates/{day};
@@ -29,7 +29,7 @@ class FirestoreCreditStore implements CreditStore {
       .collection('AssistantLog')
       .doc(userId)
       .collection('Dates')
-      .doc(istDateString(_now()));
+      .doc(utcDateString(_now()));
 
   @override
   Future<int> usedToday() async {

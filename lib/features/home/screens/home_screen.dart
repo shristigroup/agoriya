@@ -32,6 +32,7 @@ import '../../../services/notification_service.dart';
 import '../../../core/utils/sync_progress.dart';
 import '../../../core/utils/shift_check.dart';
 import '../../../services/shift_actions.dart';
+import '../../../services/device_timezone.dart';
 import '../../../services/shift_service.dart';
 import '../widgets/geofence_dialog.dart';
 
@@ -557,7 +558,11 @@ class _HomeScreenState extends State<HomeScreen>
     if (shift == null) return (proceed: true, anomaly: null);
     final position = await ShiftService.lastKnown(loaded);
     final check = evaluateShift(
-        shift: shift, isPunchIn: isPunchIn, now: DateTime.now(), position: position);
+        shift: shift,
+        isPunchIn: isPunchIn,
+        now: DateTime.now(),
+        position: position,
+        deviceTimezone: await DeviceTimezone.get());
     var warned = false;
     if (check.needsWarning) {
       if (!mounted) return (proceed: false, anomaly: null);

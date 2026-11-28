@@ -55,7 +55,7 @@ void main() {
   late List<AssistantAction> actions;
   setUp(() {
     data = FakeData();
-    actions = buildAssistantActions(data);
+    actions = buildAssistantActions(data, ownerTimezone: 'Asia/Kolkata');
   });
 
   test('members_without_shift lists exactly the people on no shift', () async {
@@ -127,5 +127,24 @@ void main() {
     expect(data.calls, isEmpty);
     await out.proposal!.apply();
     expect(data.calls, ['delete:s1']);
+  });
+
+  test('a new shift uses the owner\'s timezone unless another is given, and the card says which', () async {
+    final own = await run(actions, 'create_shift', {'name': 'A', 'start': '09:00', 'end': '17:00'});
+    await own.proposal!.apply();
+    expect(data.saved.last.timezone, 'Asia/Kolkata');
+    expect(own.proposal!.lines.join('\n'), contains("Timezone: Asia/Kolkata (your phone's timezone)"));
+
+    final dubai = await run(actions, 'create_shift',
+        {'name': 'B', 'start': '09:00', 'end': '17:00', 'timezone': 'Asia/Dubai'});
+    await dubai.proposal!.apply();
+    expect(data.saved.last.timezone, 'Asia/Dubai');
+    expect(dubai.proposal!.lines.join('\n'), contains('Timezone: Asia/Dubai'));
+    expect(dubai.proposal!.lines.join('\n'), isNot(contains("your phone's")));
+  });
+
+  test('a timezone that is not an IANA name is refused', () async {
+    final out = await run(actions, 'create_shift', {'name': 'X', 'start': '9:00', 'timezone': 'Dubai time'});
+    expect(out.error, contains('IANA'));
   });
 }
