@@ -1,7 +1,7 @@
 // Liveness heartbeat helpers, shared by the watchdog and its tests
 // (functions/test/heartbeat.test.js).
 //
-// The app writes `heartbeat/{key}` = { ts, trackingId } to the Realtime
+// The app writes `heartbeat/{key}` = { ts, trackingId, userId } to the Realtime
 // Database once a minute while a session is being tracked (Realtime Database
 // bills by bytes stored/downloaded, not per write, unlike Firestore). Builds
 // that predate this still write `locationHeartbeatTimestamp` on the Tracking
