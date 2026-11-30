@@ -379,9 +379,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (Platform.isAndroid) {
       DateTime? lastAutoClosedAt;
       try {
-        final latest = await FirestoreRepository()
-            .getLatestTracking(user.id)
-            .timeout(const Duration(seconds: 4));
+        final latest = await FirestoreRepository().getLatestTracking(user.id);
         if (latest != null && latest.wasAutoClosed) {
           lastAutoClosedAt = latest.stopTime;
         }
