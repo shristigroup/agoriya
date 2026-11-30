@@ -5,7 +5,9 @@
 // Database once a minute while a session is being tracked (Realtime Database
 // bills by bytes stored/downloaded, not per write, unlike Firestore). Builds
 // that predate this still write `locationHeartbeatTimestamp` on the Tracking
-// doc, so the watchdog accepts either and uses the newer.
+// doc, so the watchdog accepts either and uses the newer. Once every user is
+// on a build that writes to the Realtime Database, that fallback goes (see
+// "AFTER MIGRATION" in index.js).
 
 const HEARTBEAT_PATH = "heartbeat";
 
@@ -33,6 +35,7 @@ function heartbeatAtMs({ tracking, rtdbEntry, trackingId, now }) {
   if (rtdbEntry && rtdbEntry.trackingId === trackingId && typeof rtdbEntry.ts === "number") {
     candidates.push(rtdbEntry.ts);
   }
+  // AFTER MIGRATION: delete these two lines (the Firestore heartbeat).
   const fromDoc = millis(tracking.locationHeartbeatTimestamp);
   if (fromDoc !== null) candidates.push(fromDoc);
   if (candidates.length) return Math.max(...candidates);

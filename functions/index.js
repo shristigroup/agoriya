@@ -87,10 +87,29 @@ exports.onTrackingWrite = onDocumentWritten(
     const isPunchOut = !hadStopTime && hasStopTime;
     if (!isPunchIn && !isResume && !isPunchOut) return;
 
+    // AFTER MIGRATION (see "read open sessions from the Realtime Database"
+    // above the watchdog): the heartbeat tree must hold exactly the open
+    // sessions, so a closed session's entry goes with its punch-out. Do it
+    // before the reads below, which return early for users without a manager.
+    // if (isPunchOut) {
+    //   await admin.database().ref(`${HEARTBEAT_PATH}/${heartbeatKey(userId)}`).remove();
+    // }
+
     const userDoc = await db.collection("Users").doc(userId).get();
     if (!userDoc.exists) return;
     const user = userDoc.data();
     const userName = `${user.firstName} ${user.lastName}`;
+
+    // AFTER MIGRATION: list the session in the tree the moment it opens, so a
+    // phone that dies before its first heartbeat is still watched. Users the
+    // watchdog skips (autoPunchOutDisabled) stay out of the tree.
+    // if ((isPunchIn || isResume) && user.autoPunchOutDisabled !== true) {
+    //   await admin.database().ref(`${HEARTBEAT_PATH}/${heartbeatKey(userId)}`).set({
+    //     ts: admin.database.ServerValue.TIMESTAMP,
+    //     trackingId: event.params.trackingId,
+    //     userId,
+    //   });
+    // }
 
     const manager = await getDirectManager(userId);
     if (!manager) return;
@@ -270,6 +289,46 @@ async function readRtdbHeartbeats() {
     return {};
   }
 }
+
+// ─── AFTER MIGRATION — read open sessions from the Realtime Database ────────
+// Once every user is on a build that writes heartbeat/{key} (raise Config/app
+// minBuild for both platforms and wait until no recent Tracking doc is still
+// getting locationHeartbeatTimestamp), the collection-group query above is no
+// longer needed: it reads every open session on every run (up to ~20k reads a
+// day), only to look at fields the Realtime Database already holds. Then the
+// tree itself lists the open sessions, and Firestore is read only for the ones
+// that have gone stale. To switch over:
+//
+//  1. In locationTrackingWatchdog, replace the Promise.all([...collectionGroup
+//     ..., readRtdbHeartbeats()]) with `const rtdbHeartbeats = await
+//     readRtdbHeartbeats();` and iterate `await staleOpenSessions(...)` instead
+//     of `snap.docs`. A DocumentSnapshot has the same ref / id / data() the
+//     loop body uses, so the rest of it stays as it is.
+//  2. Uncomment the seed and the purge in onTrackingWrite (marked "AFTER
+//     MIGRATION"). The tree must hold exactly the open sessions: without the
+//     purge every closed session's last heartbeat would look stale forever and
+//     be re-read on every run.
+//  3. In heartbeat.js drop the locationHeartbeatTimestamp fallback, and delete
+//     the isPunchedIn collection-group override in firestore.indexes.json.
+//
+// // Open sessions whose heartbeat has gone stale, as Tracking DocumentSnapshots.
+// // Entries whose session is closed or gone are dropped from the tree.
+// async function staleOpenSessions(rtdbHeartbeats, now) {
+//   const stale = [];
+//   await Promise.all(Object.entries(rtdbHeartbeats).map(async ([key, entry]) => {
+//     // userId is in the value because the key has characters replaced.
+//     if (!entry || !entry.userId || !entry.trackingId) return;
+//     if (now - entry.ts < HEARTBEAT_STALE_THRESHOLD_MS) return;
+//     const doc = await db.collection("Users").doc(entry.userId)
+//       .collection("Tracking").doc(entry.trackingId).get();
+//     if (!doc.exists || doc.data().isPunchedIn !== true) {
+//       await admin.database().ref(`${HEARTBEAT_PATH}/${key}`).remove();
+//       return;
+//     }
+//     stale.push(doc);
+//   }));
+//   return stale;
+// }
 
 exports.locationTrackingWatchdog = onSchedule(
   { schedule: `every ${WATCHDOG_SCHEDULE_MINUTES} minutes`, region: "asia-south1" },

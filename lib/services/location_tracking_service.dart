@@ -313,7 +313,13 @@ void _onStart(ServiceInstance service) async {
       await FirebaseDatabase.instanceFor(
               app: Firebase.app(), databaseURL: AppConstants.rtdbUrl)
           .ref('${AppConstants.heartbeatPath}/${AppConstants.heartbeatKey(userId!)}')
-          .set({'ts': ServerValue.timestamp, 'trackingId': trackingId})
+          .set({
+            'ts': ServerValue.timestamp,
+            'trackingId': trackingId,
+            // The key has characters replaced, so it cannot be turned back
+            // into the id; the value carries it for the watchdog.
+            'userId': userId,
+          })
           .timeout(const Duration(seconds: 10));
     } catch (e) {
       print('[LocationService] writeHeartbeat error: $e');

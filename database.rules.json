@@ -9,9 +9,10 @@
       // cannot hold replaced by "_" — functions/heartbeat.js heartbeatKey().
       "$key": {
         ".write": "auth != null && $key === auth.token.userId.replace('.', '_').replace('#', '_').replace('$', '_').replace('[', '_').replace(']', '_')",
-        ".validate": "newData.hasChildren(['ts', 'trackingId'])",
+        ".validate": "newData.hasChildren(['ts', 'trackingId', 'userId'])",
         "ts": { ".validate": "newData.val() === now" },
         "trackingId": { ".validate": "newData.isString() && newData.val().length <= 64" },
+        "userId": { ".validate": "newData.val() === auth.token.userId" },
         "$other": { ".validate": false }
       }
     }
