@@ -6,7 +6,6 @@ import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:latlong2/latlong.dart';
 import '../core/constants/app_constants.dart';
@@ -77,8 +76,12 @@ class LocationTrackingService {
   /// lastConfirmedPoint) before sampling begins. Every other caller (init
   /// reconciliation, resume, FCM wakeup, app-resume restart) continues an
   /// existing session and must leave cursor state intact.
+  ///
+  /// [heartbeatDisabled] is the user's autoPunchOutDisabled flag: pass it at
+  /// punch-in, where it is read from Firestore; leave it out everywhere else,
+  /// and the isolate uses the value it stored then.
   static Future<void> start(String userId, String date, String trackingId,
-      {bool fresh = false}) async {
+      {bool fresh = false, bool? heartbeatDisabled}) async {
     // If a previous service is still shutting down (stopSelf is async),
     // wait until it fully stops before starting fresh. Without this, isRunning()
     // can return true mid-shutdown → we skip startService() → dying service
@@ -117,6 +120,7 @@ class LocationTrackingService {
       'date': date,
       'trackingId': trackingId,
       'fresh': fresh,
+      'heartbeatDisabled': heartbeatDisabled,
     });
     print('[LocationService] setParams sent → userId=$userId, date=$date, '
         'trackingId=$trackingId, fresh=$fresh');
@@ -209,9 +213,10 @@ void _onStart(ServiceInstance service) async {
   // iOS:     persistent position stream (keeps the isolate alive in background).
   Timer? samplingTimer;
   Timer? heartbeatTimer; // liveness signal, independent of location updates
-  bool heartbeatDisabled = false; // autoPunchOutDisabled users send none
-  String? heartbeatCheckedFor; // user whose flag heartbeatDisabled reflects
-  Future<void>? heartbeatCheck; // the flag read in flight, if any
+  // autoPunchOutDisabled users send none (the watchdog skips them). Arrives
+  // with the punch-in's setParams and is kept in the cursor box, so a restart
+  // (resume, wake-up, app-resume) needs no read of its own.
+  bool heartbeatDisabled = false;
   StreamSubscription<Position>? positionSub;
 
   String _ts([DateTime? at]) {
@@ -269,34 +274,6 @@ void _onStart(ServiceInstance service) async {
     );
   }
 
-  // Users flagged `autoPunchOutDisabled: true` (set by hand for phones that
-  // cannot be made to keep tracking alive) are skipped by the watchdog, so
-  // their heartbeat would only cost a write. Read from the server rather than
-  // the local copy so a flag changed since sign-in still applies. Asked once
-  // per user; a failed read counts as "not disabled" and is retried on the
-  // next setParams.
-  Future<void> checkHeartbeatDisabled() async {
-    final id = userId;
-    if (id == null || heartbeatCheckedFor == id) return;
-    // One read even when the timer and setParams ask at the same moment.
-    return heartbeatCheck ??= () async {
-      try {
-        final snap = await FirebaseFirestore.instance
-            .collection(AppConstants.usersCollection)
-            .doc(id)
-            .get();
-        heartbeatDisabled = snap.data()?['autoPunchOutDisabled'] == true;
-        heartbeatCheckedFor = id;
-        print('[LocationService] heartbeat '
-            '${heartbeatDisabled ? 'disabled' : 'enabled'} for $id');
-      } catch (e) {
-        print('[LocationService] checkHeartbeatDisabled error: $e');
-      } finally {
-        heartbeatCheck = null;
-      }
-    }();
-  }
-
   // Best-effort liveness signal the server-side watchdog polls, separate from
   // (and much more frequent than) the actual location-batch sync HomeBloc
   // drives. It goes to the Realtime Database, which bills by bytes rather than
@@ -305,8 +282,6 @@ void _onStart(ServiceInstance service) async {
   // local locationsBox nor settingsBox that lock protects.
   Future<void> writeHeartbeat() async {
     if (userId == null || trackingId == null) return;
-    // Users the server never auto punches out need no liveness signal.
-    await checkHeartbeatDisabled();
     if (heartbeatDisabled) return;
     try {
       await FirebaseDatabase.instanceFor(
@@ -480,6 +455,10 @@ void _onStart(ServiceInstance service) async {
     date = data['date'] as String?;
     trackingId = data['trackingId'] as String?;
     final fresh = data['fresh'] as bool? ?? false;
+    // Sent at punch-in only; every other start finds the stored value.
+    final disabled = data['heartbeatDisabled'] as bool?;
+    heartbeatDisabled = disabled ?? LocalStorageService.getHeartbeatDisabled();
+    if (disabled != null) await LocalStorageService.saveHeartbeatDisabled(disabled);
     if (fresh) {
       await LocalStorageService.clearCursorState();
       pointsSinceLastSignal = 0;

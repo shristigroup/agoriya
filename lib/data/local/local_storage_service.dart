@@ -361,6 +361,14 @@ class LocalStorageService {
   /// Clears all cursor-box keys. Called by the isolate on a fresh punch-in
   /// (`fresh: true` setParams) so a new session starts with no leftover
   /// state from a previous day/session.
+  /// Whether this user sends no heartbeat. Written at punch-in, read by the
+  /// isolate on every (re)start. Not part of [clearCursorState]'s reset.
+  static Future<void> saveHeartbeatDisabled(bool disabled) =>
+      _cursorBox.put(AppConstants.heartbeatDisabledKey, disabled);
+
+  static bool getHeartbeatDisabled() =>
+      _cursorBox.get(AppConstants.heartbeatDisabledKey) == true;
+
   static Future<void> clearCursorState() async {
     await _cursorBox.delete(AppConstants.currentBatchKey);
     await _cursorBox.delete(AppConstants.pendingSampleCountKey);

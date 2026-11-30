@@ -211,6 +211,10 @@ class DataManager {
 
   // ─── Punch In ──────────────────────────────────────────────────────────────
 
+  /// Read once, at punch-in; the tracking isolate keeps it for the session.
+  static Future<bool> isAutoPunchOutDisabled(String userId) =>
+      _repo.isAutoPunchOutDisabled(userId);
+
   static Future<TrackingModel> punchIn(
     String userId,
     String date,

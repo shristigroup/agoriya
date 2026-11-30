@@ -122,7 +122,11 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       // fresh: true — a genuine new session, so the isolate wipes any
       // leftover cursor state (currentBatch/pendingSampleCount/
       // lastConfirmedPoint) from a previous day/session before sampling.
-      await LocationTrackingService.start(userId, today, tracking.id, fresh: true);
+      // The one place the user's autoPunchOutDisabled flag is read: the isolate
+      // keeps it for the session, however often it restarts.
+      await LocationTrackingService.start(userId, today, tracking.id,
+          fresh: true,
+          heartbeatDisabled: await DataManager.isAutoPunchOutDisabled(userId));
       emit(PunchInSuccess(tracking));
     } catch (e) {
       emit(HomeError(e.toString()));

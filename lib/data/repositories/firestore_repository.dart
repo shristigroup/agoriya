@@ -99,6 +99,20 @@ class FirestoreRepository {
     );
   }
 
+  /// Whether the watchdog skips this user (`autoPunchOutDisabled`, set by hand
+  /// for phones that cannot be made to keep tracking alive) — in which case the
+  /// app need not send a heartbeat. A failed read counts as "not disabled":
+  /// sending a heartbeat nobody needs costs a little, but failing a punch-in
+  /// over it would cost far more.
+  Future<bool> isAutoPunchOutDisabled(String userId) async {
+    try {
+      final doc = await _users.doc(userId).get();
+      return (doc.data() as Map<String, dynamic>?)?['autoPunchOutDisabled'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<UserModel?> getUserById(String userId) async {
     final doc = await _users.doc(userId).get();
     if (!doc.exists) return null;

@@ -33,6 +33,12 @@ class AppConstants {
   static const String locationSizeLimitHitKey = 'location_size_limit_hit';
 
   // Cursor-box keys — owned by the background isolate (trackingCursorBox).
+
+  // Whether this user sends no heartbeat (autoPunchOutDisabled). Read from
+  // Firestore once, at punch-in, and kept here for the rest of the session so
+  // every restart of the isolate (resume, wake-up, app-resume) finds it without
+  // reading anything. Deliberately NOT cleared with the cursor state.
+  static const String heartbeatDisabledKey = 'heartbeat_disabled';
   static const String currentBatchKey = 'current_batch';
 
   // Count of samples (movement or stationary) since the last confirmed sync.
