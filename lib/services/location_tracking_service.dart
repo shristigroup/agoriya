@@ -52,6 +52,9 @@ class LocationTrackingService {
       androidConfiguration: AndroidConfiguration(
         onStart: _onStart,
         autoStart: false,
+        // The plugin would otherwise start the service on boot and app update,
+        // with no user or session to track.
+        autoStartOnBoot: false,
         isForegroundMode: true,
         notificationChannelId: AppConstants.bgServiceChannel,
         initialNotificationTitle: 'TrackFolks',

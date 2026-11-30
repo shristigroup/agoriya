@@ -106,7 +106,8 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     // ...or reopened it (a late wake-up resumes a session the watchdog closed).
     final reopened = await _reconcileReopened(emit);
 
-    await _ensureServiceMatchesTracking(reopened ?? tracking, emit);
+    await _ensureServiceMatchesTracking(reopened ?? tracking, emit,
+        resendParams: true);
     await _processBatch(emit);
   }
 
@@ -381,8 +382,11 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   // left in a session that can't track. Permissions are only ever REQUESTED
   // from the punch-in flow in home_screen.dart, never from here.
 
+  // [resendParams]: on a cold start the plugin may already have started the
+  // service (boot, app update) with no user or session; start() then sends them.
   Future<void> _ensureServiceMatchesTracking(
-      TrackingModel? tracking, Emitter<HomeState> emit) async {
+      TrackingModel? tracking, Emitter<HomeState> emit,
+      {bool resendParams = false}) async {
     if (state is! HomeLoaded) return;
     emit((state as HomeLoaded).copyWith(isRefreshing: true));
 
@@ -391,7 +395,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     if (tracking?.isPunchedIn == true) {
       final missing = await _missingRequiredPermissions();
       if (missing.isEmpty) {
-        if (!serviceRunning) {
+        if (!serviceRunning || resendParams) {
           await LocationTrackingService.start(
               userId, AppUtils.todayKey(), tracking!.id);
         }
