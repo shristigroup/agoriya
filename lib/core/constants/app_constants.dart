@@ -34,10 +34,8 @@ class AppConstants {
 
   // Cursor-box keys — owned by the background isolate (trackingCursorBox).
 
-  // Whether this user sends no heartbeat (autoPunchOutDisabled). Read from
-  // Firestore once, at punch-in, and kept here for the rest of the session so
-  // every restart of the isolate (resume, wake-up, app-resume) finds it without
-  // reading anything. Deliberately NOT cleared with the cursor state.
+  // autoPunchOutDisabled: read at punch-in, kept for the session. Not cleared
+  // with the cursor state.
   static const String heartbeatDisabledKey = 'heartbeat_disabled';
   static const String currentBatchKey = 'current_batch';
 
@@ -68,15 +66,13 @@ class AppConstants {
       int.fromEnvironment('LOCATION_SAMPLE_INTERVAL_MINUTE', defaultValue: 1);
   static const int locationSamplingSeconds = locationSampleIntervalMinutes * 60;
 
-  // Minutes between liveness heartbeats. The watchdog treats a session as
-  // stale after twice this (functions/index.js, HEARTBEAT_INTERVAL_MINUTE).
+  // Minutes between liveness heartbeats (the watchdog treats a session as stale
+  // after twice this).
   static const int heartbeatIntervalMinutes =
       int.fromEnvironment('HEARTBEAT_INTERVAL_MINUTE', defaultValue: 1);
   static const int heartbeatIntervalSeconds = heartbeatIntervalMinutes * 60;
 
-  // The heartbeat goes to the Realtime Database, which bills by bytes rather
-  // than per write. Set RTDB_URL (via --dart-define) if the instance is not at
-  // the default address below.
+  // Realtime Database instance for the heartbeat; override with --dart-define.
   static const String rtdbUrl = String.fromEnvironment('RTDB_URL',
       defaultValue:
           'https://agoriya-app-default-rtdb.asia-southeast1.firebasedatabase.app');

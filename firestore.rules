@@ -27,10 +27,8 @@ service cloud.firestore {
           cfg.get(user.get('platform', 'android'), {}).get('minBuild', 0);
     }
 
-    // A user's id is first-last-phone, and it is also the key of their heartbeat
-    // in the Realtime Database, whose keys cannot contain . # $ [ ] / — so a
-    // first or last name may not either. (Names are free text, so without this a
-    // name like "Dr." would give an id the heartbeat could not be written under.)
+    // The user id (first-last-phone) is also the key of the user's heartbeat in
+    // the Realtime Database, which cannot hold . # $ [ ] / — so names may not.
     function nameIsKeySafe(data) {
       return data.get('firstName', '') is string && data.get('lastName', '') is string &&
         !data.get('firstName', '').matches('[\\s\\S]*[.#$\\[\\]/][\\s\\S]*') &&

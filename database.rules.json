@@ -3,10 +3,8 @@
     ".read": false,
     ".write": false,
     "heartbeat": {
-      // One node per user, written by the app while a session is tracked and
-      // read only by the watchdog (admin SDK, which bypasses these rules).
-      // The key is the user's id as it is. A Realtime Database key cannot hold
-      // . # $ [ ] / — firestore.rules keeps those out of first and last names.
+      // Key = user id (firestore.rules keeps key-unsafe characters out of
+      // names). Read only by the watchdog, through the admin SDK.
       "$key": {
         ".write": "auth != null && $key === auth.token.userId",
         ".validate": "newData.hasChildren(['ts', 'trackingId'])",

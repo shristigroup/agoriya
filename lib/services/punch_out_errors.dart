@@ -38,8 +38,7 @@ class PunchOutMessages {
   }
 }
 
-/// The same for a failed "Resume session". Nothing is written when it fails, so
-/// the session stays closed and the user can simply try again.
+/// The same for a failed "Resume session"; the session stays closed.
 class ResumeMessages {
   const ResumeMessages._();
 

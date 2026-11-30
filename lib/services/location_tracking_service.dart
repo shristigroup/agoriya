@@ -77,9 +77,8 @@ class LocationTrackingService {
   /// reconciliation, resume, FCM wakeup, app-resume restart) continues an
   /// existing session and must leave cursor state intact.
   ///
-  /// [heartbeatDisabled] is the user's autoPunchOutDisabled flag: pass it at
-  /// punch-in, where it is read from Firestore; leave it out everywhere else,
-  /// and the isolate uses the value it stored then.
+  /// [heartbeatDisabled] (autoPunchOutDisabled) is passed at punch-in only; any
+  /// other start uses the value the isolate stored then.
   static Future<void> start(String userId, String date, String trackingId,
       {bool fresh = false, bool? heartbeatDisabled}) async {
     // If a previous service is still shutting down (stopSelf is async),
@@ -213,9 +212,7 @@ void _onStart(ServiceInstance service) async {
   // iOS:     persistent position stream (keeps the isolate alive in background).
   Timer? samplingTimer;
   Timer? heartbeatTimer; // liveness signal, independent of location updates
-  // autoPunchOutDisabled users send none (the watchdog skips them). Arrives
-  // with the punch-in's setParams and is kept in the cursor box, so a restart
-  // (resume, wake-up, app-resume) needs no read of its own.
+  // autoPunchOutDisabled users send no heartbeat; kept in the cursor box.
   bool heartbeatDisabled = false;
   StreamSubscription<Position>? positionSub;
 
@@ -274,12 +271,9 @@ void _onStart(ServiceInstance service) async {
     );
   }
 
-  // Best-effort liveness signal the server-side watchdog polls, separate from
-  // (and much more frequent than) the actual location-batch sync HomeBloc
-  // drives. It goes to the Realtime Database, which bills by bytes rather than
-  // per write like Firestore. Never allowed to break sampling if the network is
-  // briefly down; not gated by LocationsBoxLock, since it touches neither the
-  // local locationsBox nor settingsBox that lock protects.
+  // Best-effort liveness signal the watchdog polls, written to the Realtime
+  // Database (billed by bytes, not per write). Never allowed to break sampling;
+  // not gated by LocationsBoxLock, as it touches no local box.
   Future<void> writeHeartbeat() async {
     if (userId == null || trackingId == null) return;
     if (heartbeatDisabled) return;
@@ -455,7 +449,6 @@ void _onStart(ServiceInstance service) async {
     date = data['date'] as String?;
     trackingId = data['trackingId'] as String?;
     final fresh = data['fresh'] as bool? ?? false;
-    // Sent at punch-in only; every other start finds the stored value.
     final disabled = data['heartbeatDisabled'] as bool?;
     heartbeatDisabled = disabled ?? LocalStorageService.getHeartbeatDisabled();
     if (disabled != null) await LocalStorageService.saveHeartbeatDisabled(disabled);

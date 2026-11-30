@@ -281,19 +281,15 @@ class DataManager {
 
   // ─── Resume Session ────────────────────────────────────────────────────────
 
-  /// Reopens a closed session on the server, and nothing else — no local state,
-  /// so it is safe in any isolate (the wake-up handler's has no Hive boxes of
-  /// the main isolate's open, and must not open them). The one resume write,
-  /// shared by [resumeSession] (the Resume button) and the wake-up handler.
-  /// Throws if the server could not be reached — nothing was written then, and
-  /// the caller must not carry on as if resumed. Returns false only when
-  /// [onlyIfAutoClosed] is set and the session was closed some other way.
+  /// The resume write, shared by the Resume button and the wake-up handler.
+  /// Touches no Hive box, so it is safe in the handler's isolate. Throws if the
+  /// server was unreachable (nothing written); false only if [onlyIfAutoClosed]
+  /// is set and the session was closed some other way.
   static Future<bool> resumeSessionOnServer(String userId, String trackingId,
           {bool onlyIfAutoClosed = false}) =>
       _repo.resumeTracking(userId, trackingId,
           onlyIfAutoClosed: onlyIfAutoClosed);
 
-  /// The Resume button: [resumeSessionOnServer], then this phone's own copy.
   static Future<TrackingModel> resumeSession(
     String userId,
     TrackingModel currentTracking,

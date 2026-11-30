@@ -87,10 +87,7 @@ exports.onTrackingWrite = onDocumentWritten(
     const isPunchOut = !hadStopTime && hasStopTime;
     if (!isPunchIn && !isResume && !isPunchOut) return;
 
-    // AFTER MIGRATION (see "read open sessions from the Realtime Database"
-    // above the watchdog): the heartbeat tree must hold exactly the open
-    // sessions, so a closed session's entry goes with its punch-out. Do it
-    // before the reads below, which return early for users without a manager.
+    // TODO(after-migration): purge the heartbeat on punch-out (see above the watchdog).
     // if (isPunchOut) {
     //   await admin.database().ref(`${HEARTBEAT_PATH}/${userId}`).remove();
     // }
@@ -100,9 +97,7 @@ exports.onTrackingWrite = onDocumentWritten(
     const user = userDoc.data();
     const userName = `${user.firstName} ${user.lastName}`;
 
-    // AFTER MIGRATION: list the session in the tree the moment it opens, so a
-    // phone that dies before its first heartbeat is still watched. Users the
-    // watchdog skips (autoPunchOutDisabled) stay out of the tree.
+    // TODO(after-migration): seed the heartbeat on punch-in / resume.
     // if ((isPunchIn || isResume) && user.autoPunchOutDisabled !== true) {
     //   await admin.database().ref(`${HEARTBEAT_PATH}/${userId}`).set({
     //     ts: admin.database.ServerValue.TIMESTAMP,
@@ -252,18 +247,11 @@ exports.onCommentWrite = onDocumentCreated(
 
 // ─── Location tracking watchdog — recover tracking the OS killed ────────────
 // Runs every WATCHDOG_SCHEDULE_MINUTES. Finds punched-in users whose
-// heartbeat (the app writes one every HEARTBEAT_INTERVAL_MINUTE while it is
-// tracking — to the Realtime Database, or for older builds to the Tracking
-// doc's locationHeartbeatTimestamp; see heartbeat.js) has gone stale, and
-// sends a silent, data-only FCM message that the app uses to restart
-// tracking in the background — without waiting for the user to reopen the
-// app. Reliable on Android unless the user has force-stopped the app; on iOS
-// this is a best-effort improvement since Apple can throttle silent push
-// delivery.
-//
-// The users to check always come from the Firestore query for open sessions,
-// never from the Realtime Database, so a build that does not write there is
-// still watched.
+// heartbeat (see heartbeat.js) has gone stale, and sends a silent, data-only
+// FCM message that the app uses to restart tracking in the background —
+// without waiting for the user to reopen the app. Reliable on Android unless
+// the user has force-stopped the app; on iOS this is a best-effort
+// improvement since Apple can throttle silent push delivery.
 //
 // If a doc keeps failing to recover after WATCHDOG_PING_COUNT_THRESHOLD
 // pings (e.g. FCM delivery itself is blocked — force-stopped app, or a
@@ -274,11 +262,9 @@ exports.onCommentWrite = onDocumentCreated(
 // stopTime write itself, regardless of who/what made it.
 const HEARTBEAT_STALE_THRESHOLD_MS = 2 * HEARTBEAT_INTERVAL_MINUTE * 60 * 1000;
 
-// Every heartbeat in the Realtime Database, as { userId: { ts, trackingId } } —
-// one small read per run, however many users there are. If it fails (or the
-// database does not exist yet) the watchdog still works from the Firestore
-// heartbeat alone, which only older builds write, so a failure here must not
-// stop it.
+// All heartbeats in the Realtime Database, as { userId: { ts, trackingId } }.
+// A failure (or no database yet) must not stop the watchdog: it falls back to
+// the Firestore heartbeat that older builds write.
 async function readRtdbHeartbeats() {
   try {
     const snap = await admin.database().ref(HEARTBEAT_PATH).get();
@@ -289,39 +275,26 @@ async function readRtdbHeartbeats() {
   }
 }
 
-// ─── AFTER MIGRATION — read open sessions from the Realtime Database ────────
-// Once every user is on a build that writes heartbeat/{key} (raise Config/app
-// minBuild for both platforms and wait until no recent Tracking doc is still
-// getting locationHeartbeatTimestamp), the collection-group query above is no
-// longer needed: it reads every open session on every run (up to ~20k reads a
-// day), only to look at fields the Realtime Database already holds. Then the
-// tree itself lists the open sessions, and Firestore is read only for the ones
-// that have gone stale. To switch over:
+// TODO(after-migration): once every user is on a build that writes the
+// Realtime Database heartbeat (raise minBuild in Config/app and wait until no
+// recent Tracking doc still gets locationHeartbeatTimestamp), stop reading
+// every open session on every run:
+//  1. In the watchdog, drop the collection-group query and loop over
+//     staleOpenSessions() below instead of snap.docs (same ref / id / data()).
+//  2. Uncomment the seed and purge in onTrackingWrite. The tree must hold
+//     exactly the open sessions, or closed ones look stale forever.
+//  3. In heartbeat.js, drop the locationHeartbeatTimestamp fallback; delete the
+//     isPunchedIn collection-group override in firestore.indexes.json.
 //
-//  1. In locationTrackingWatchdog, replace the Promise.all([...collectionGroup
-//     ..., readRtdbHeartbeats()]) with `const rtdbHeartbeats = await
-//     readRtdbHeartbeats();` and iterate `await staleOpenSessions(...)` instead
-//     of `snap.docs`. A DocumentSnapshot has the same ref / id / data() the
-//     loop body uses, so the rest of it stays as it is.
-//  2. Uncomment the seed and the purge in onTrackingWrite (marked "AFTER
-//     MIGRATION"). The tree must hold exactly the open sessions: without the
-//     purge every closed session's last heartbeat would look stale forever and
-//     be re-read on every run.
-//  3. In heartbeat.js drop the locationHeartbeatTimestamp fallback, and delete
-//     the isPunchedIn collection-group override in firestore.indexes.json.
-//
-// // Open sessions whose heartbeat has gone stale, as Tracking DocumentSnapshots.
-// // Entries whose session is closed or gone are dropped from the tree.
 // async function staleOpenSessions(rtdbHeartbeats, now) {
 //   const stale = [];
-//   await Promise.all(Object.entries(rtdbHeartbeats).map(async ([key, entry]) => {
-//     // The key is the user id.
+//   await Promise.all(Object.entries(rtdbHeartbeats).map(async ([userId, entry]) => {
 //     if (!entry || !entry.trackingId) return;
 //     if (now - entry.ts < HEARTBEAT_STALE_THRESHOLD_MS) return;
-//     const doc = await db.collection("Users").doc(key)
+//     const doc = await db.collection("Users").doc(userId)
 //       .collection("Tracking").doc(entry.trackingId).get();
 //     if (!doc.exists || doc.data().isPunchedIn !== true) {
-//       await admin.database().ref(`${HEARTBEAT_PATH}/${key}`).remove();
+//       await admin.database().ref(`${HEARTBEAT_PATH}/${userId}`).remove();
 //       return;
 //     }
 //     stale.push(doc);
@@ -338,12 +311,9 @@ exports.locationTrackingWatchdog = onSchedule(
       readRtdbHeartbeats(),
     ]);
 
-    // Users flagged `autoPunchOutDisabled: true` on their Users doc (set by
-    // hand for people whose phone can't be made to keep tracking alive) are
-    // left alone entirely: no wake-up pings and no auto punch-out. Their app
-    // sends no heartbeat, so they always look stale — which is why this is
-    // fetched (once, and only if something is stale) instead of reading each
-    // stale user's doc just to find out.
+    // Users flagged `autoPunchOutDisabled: true` (set by hand) are left alone:
+    // no wake-up pings, no auto punch-out. Their app sends no heartbeat, so
+    // they always look stale; fetch the list once, and only if needed.
     let disabledUsers = null;
     const isAutoPunchOutDisabled = async (userId) => {
       disabledUsers ||= db.collection("Users")
@@ -448,10 +418,8 @@ exports.locationTrackingWatchdog = onSchedule(
         // Taken before the send, so a phone that answers at once can't record
         // a receipt that looks earlier than the ping.
         const sentAt = admin.firestore.Timestamp.now();
-        // A wake-up is useful only until the watchdog gives up (about ten
-        // minutes) plus the window in which the app may still resume an
-        // auto-closed session. FCM drops it after the TTL, so a push that
-        // reaches a phone hours later never resumes a long-closed session.
+        // FCM drops a late wake-up, so one that reaches the phone hours later
+        // cannot resume a long-closed session.
         const ttlMs = WAKEUP_TTL_MINUTES * 60 * 1000;
         await messaging.send({
           token,

@@ -29,8 +29,8 @@ class FirestoreDocumentSizeLimitException implements Exception {
 /// acknowledged them, so without a limit an offline write waits forever.
 const Duration kUserWaitingWriteTimeout = Duration(seconds: 20);
 
-/// The autoClosedReason the watchdog writes when it punches a user out for
-/// sending no location (functions/index.js). The only close a wake-up may undo.
+/// autoClosedReason the watchdog writes (functions/index.js); the only close a
+/// wake-up may undo.
 const String kAutoClosedNoLocation = 'no_location_data';
 
 /// The final locations write is the whole points array (tens of KB), so it
@@ -99,11 +99,9 @@ class FirestoreRepository {
     );
   }
 
-  /// Whether the watchdog skips this user (`autoPunchOutDisabled`, set by hand
-  /// for phones that cannot be made to keep tracking alive) — in which case the
-  /// app need not send a heartbeat. A failed read counts as "not disabled":
-  /// sending a heartbeat nobody needs costs a little, but failing a punch-in
-  /// over it would cost far more.
+  /// Whether the watchdog skips this user, so no heartbeat is needed. A failed
+  /// read counts as "not disabled": better a spare heartbeat than a failed
+  /// punch-in.
   Future<bool> isAutoPunchOutDisabled(String userId) async {
     try {
       final doc = await _users.doc(userId).get();
@@ -174,13 +172,9 @@ class FirestoreRepository {
 
   /// Sets stopTime on the Tracking doc (punch-out).
   ///
-  /// A transaction, not a plain update: Firestore queues an update made without
-  /// a connection and sends it whenever the connection returns, so a punch-out
-  /// the user was told had failed could still land later, leaving the server
-  /// closed while the phone carries on tracking. A transaction needs the server
-  /// at that moment and queues nothing: when it throws, nothing was written.
-  /// (If the connection drops after the server commits but before the answer
-  /// arrives, it still throws; the next open reconciles with the server.)
+  /// A transaction, not an update: an update made offline is queued and lands
+  /// later, even after the user was told it failed. A transaction queues
+  /// nothing, so when it throws, nothing was written.
   Future<void> closeTracking(
       String userId, String trackingId, DateTime stopTime,
       {String? reason}) async {
@@ -207,8 +201,7 @@ class FirestoreRepository {
   /// Punch-out write for when the doc has already hit (or just hit) the
   /// size limit: reads the doc, drops the last location entry to free up
   /// space, then writes stopTime in the same update — so punch-out can
-  /// still succeed even though the locations array is at capacity. A
-  /// transaction for the reason given at [closeTracking].
+  /// still succeed even though the locations array is at capacity.
   Future<void> closeTrackingFreeingSpace(
       String userId, String trackingId, DateTime stopTime,
       {String? reason}) async {
@@ -229,16 +222,10 @@ class FirestoreRepository {
     }, timeout: kUserWaitingWriteTimeout);
   }
 
-  /// Reopens a closed session ("Resume Session"). The one place a resume is
-  /// written, for the Resume button and the wake-up handler alike. A
-  /// transaction, for the reason given at [closeTracking]: when it throws,
-  /// nothing was written, so the caller must not carry on as if resumed.
-  ///
-  /// Returns true when the session is open afterwards (it was reopened, or was
-  /// already open: another device got there first), false when
-  /// [onlyIfAutoClosed] is set and it was closed any other way — a user's own
-  /// punch-out is never undone on their behalf. The state is re-checked inside
-  /// the transaction, so a punch-out that lands in between is respected.
+  /// Reopens a closed session — the one resume write (a transaction, like
+  /// [closeTracking]). True when the session is open afterwards; false when
+  /// [onlyIfAutoClosed] is set and it was closed any other way, so a user's own
+  /// punch-out is never undone for them.
   Future<bool> resumeTracking(String userId, String trackingId,
       {bool onlyIfAutoClosed = false}) async {
     final ref = _trackingDoc(userId, trackingId);

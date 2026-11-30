@@ -83,10 +83,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     // replaces it rather than stacking.
     await _showWakeupNotice();
 
-    // The watchdog may have auto-closed the session while this push was on its
-    // way (it is delivered up to the push's TTL late). Reopen it if so, so the
-    // user finds themselves still punched in. Tracking is restarted only for a
-    // session that is open — or that was reopened just now.
+    // The watchdog may have auto-closed the session while this push was in
+    // flight: resume it, so the user finds themselves still punched in.
     final skipReason = await _whySkipRestart(userId, trackingId);
     if (skipReason != null) {
       print('[FCM] location_wakeup ignored — $skipReason');
@@ -127,16 +125,11 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   }
 }
 
-/// Null when tracking should restart for a wake-up about [trackingId]; else why
-/// not.
-///  - open session: restart
-///  - auto-closed by the watchdog: resume it (the same server write as the
-///    Resume button) and restart — unless the user has started a newer session
-///    since, which must not end up with a second open one beside it
-///  - closed any other way (the user punched out themselves), or gone: no
-/// Anything that cannot be confirmed — the session cannot be read, or the
-/// resume fails — also means no: tracking must not start on a session whose
-/// state is unknown. The watchdog's next ping tries again.
+/// Null when tracking should restart for this wake-up; else why not.
+///  - open: restart
+///  - auto-closed by the watchdog and still the latest session: resume, restart
+///  - closed any other way, or a newer session exists: no
+/// Anything that cannot be confirmed also means no; the next ping tries again.
 Future<String?> _whySkipRestart(String userId, String trackingId) async {
   try {
     final repo = FirestoreRepository();
