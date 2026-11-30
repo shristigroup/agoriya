@@ -29,6 +29,10 @@ class FirestoreDocumentSizeLimitException implements Exception {
 /// acknowledged them, so without a limit an offline write waits forever.
 const Duration kUserWaitingWriteTimeout = Duration(seconds: 20);
 
+/// The autoClosedReason the watchdog writes when it punches a user out for
+/// sending no location (functions/index.js). The only close a wake-up may undo.
+const String kAutoClosedNoLocation = 'no_location_data';
+
 /// The final locations write is the whole points array (tens of KB), so it
 /// gets longer on a slow connection.
 const Duration kLocationsWriteTimeout = Duration(seconds: 30);
@@ -155,15 +159,28 @@ class FirestoreRepository {
   }
 
   /// Sets stopTime on the Tracking doc (punch-out).
+  ///
+  /// A transaction, not a plain update: Firestore queues an update made without
+  /// a connection and sends it whenever the connection returns, so a punch-out
+  /// the user was told had failed could still land later, leaving the server
+  /// closed while the phone carries on tracking. A transaction needs the server
+  /// at that moment and queues nothing: when it throws, nothing was written.
+  /// (If the connection drops after the server commits but before the answer
+  /// arrives, it still throws; the next open reconciles with the server.)
   Future<void> closeTracking(
       String userId, String trackingId, DateTime stopTime,
       {String? reason}) async {
+    final ref = _trackingDoc(userId, trackingId);
     try {
-      await _trackingDoc(userId, trackingId).update({
-        'stopTime': Timestamp.fromDate(stopTime),
-        'isPunchedIn': false,
-        if (reason != null) 'punchOutReason': reason,
-      }).timeout(kUserWaitingWriteTimeout);
+      await _db.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        if (!snap.exists) throw StateError('Tracking $trackingId not found');
+        tx.update(ref, {
+          'stopTime': Timestamp.fromDate(stopTime),
+          'isPunchedIn': false,
+          if (reason != null) 'punchOutReason': reason,
+        });
+      }, timeout: kUserWaitingWriteTimeout);
     } on FirebaseException catch (e) {
       if (_isDocumentSizeLimitError(e)) {
         throw FirestoreDocumentSizeLimitException(
@@ -176,34 +193,58 @@ class FirestoreRepository {
   /// Punch-out write for when the doc has already hit (or just hit) the
   /// size limit: reads the doc, drops the last location entry to free up
   /// space, then writes stopTime in the same update — so punch-out can
-  /// still succeed even though the locations array is at capacity.
+  /// still succeed even though the locations array is at capacity. A
+  /// transaction for the reason given at [closeTracking].
   Future<void> closeTrackingFreeingSpace(
       String userId, String trackingId, DateTime stopTime,
       {String? reason}) async {
-    final doc = await _trackingDoc(userId, trackingId)
-        .get()
-        .timeout(kUserWaitingWriteTimeout);
-    final data = doc.data() as Map<String, dynamic>?;
-    final locations =
-        List<Map<String, dynamic>>.from(data?['locations'] as List? ?? []);
-    if (locations.isNotEmpty) locations.removeLast();
+    final ref = _trackingDoc(userId, trackingId);
+    await _db.runTransaction((tx) async {
+      final doc = await tx.get(ref);
+      final data = doc.data() as Map<String, dynamic>?;
+      final locations =
+          List<Map<String, dynamic>>.from(data?['locations'] as List? ?? []);
+      if (locations.isNotEmpty) locations.removeLast();
 
-    await _trackingDoc(userId, trackingId).update({
-      'locations': locations,
-      'stopTime': Timestamp.fromDate(stopTime),
-      'isPunchedIn': false,
-      if (reason != null) 'punchOutReason': reason,
-    }).timeout(kUserWaitingWriteTimeout);
+      tx.update(ref, {
+        'locations': locations,
+        'stopTime': Timestamp.fromDate(stopTime),
+        'isPunchedIn': false,
+        if (reason != null) 'punchOutReason': reason,
+      });
+    }, timeout: kUserWaitingWriteTimeout);
   }
 
-  /// Clears stopTime (resume session).
-  Future<void> resumeTracking(String userId, String trackingId) async {
-    await _trackingDoc(userId, trackingId).update({
-      'stopTime': FieldValue.delete(),
-      'isPunchedIn': true,
-      'autoClosedReason': FieldValue.delete(),
-      'autoClosedDetail': FieldValue.delete(),
-    });
+  /// Reopens a closed session ("Resume Session"). The one place a resume is
+  /// written, for the Resume button and the wake-up handler alike. A
+  /// transaction, for the reason given at [closeTracking]: when it throws,
+  /// nothing was written, so the caller must not carry on as if resumed.
+  ///
+  /// Returns true when the session is open afterwards (it was reopened, or was
+  /// already open: another device got there first), false when
+  /// [onlyIfAutoClosed] is set and it was closed any other way — a user's own
+  /// punch-out is never undone on their behalf. The state is re-checked inside
+  /// the transaction, so a punch-out that lands in between is respected.
+  Future<bool> resumeTracking(String userId, String trackingId,
+      {bool onlyIfAutoClosed = false,
+      Duration timeout = kUserWaitingWriteTimeout}) async {
+    final ref = _trackingDoc(userId, trackingId);
+    return _db.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      if (!snap.exists) throw StateError('Tracking $trackingId not found');
+      final data = snap.data() as Map<String, dynamic>;
+      if (data['stopTime'] == null) return true;
+      if (onlyIfAutoClosed && data['autoClosedReason'] != kAutoClosedNoLocation) {
+        return false;
+      }
+      tx.update(ref, {
+        'stopTime': FieldValue.delete(),
+        'isPunchedIn': true,
+        'autoClosedReason': FieldValue.delete(),
+        'autoClosedDetail': FieldValue.delete(),
+      });
+      return true;
+    }, timeout: timeout);
   }
 
   /// Overwrites the full locations array and distance on the Tracking doc.

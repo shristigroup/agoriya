@@ -277,6 +277,20 @@ class DataManager {
 
   // ─── Resume Session ────────────────────────────────────────────────────────
 
+  /// Reopens a closed session on the server, and nothing else — no local state,
+  /// so it is safe in any isolate (the wake-up handler's has no Hive boxes of
+  /// the main isolate's open, and must not open them). The one resume write,
+  /// shared by [resumeSession] (the Resume button) and the wake-up handler.
+  /// Throws if the server could not be reached — nothing was written then, and
+  /// the caller must not carry on as if resumed. Returns false only when
+  /// [onlyIfAutoClosed] is set and the session was closed some other way.
+  static Future<bool> resumeSessionOnServer(String userId, String trackingId,
+          {bool onlyIfAutoClosed = false, Duration? timeout}) =>
+      _repo.resumeTracking(userId, trackingId,
+          onlyIfAutoClosed: onlyIfAutoClosed,
+          timeout: timeout ?? kUserWaitingWriteTimeout);
+
+  /// The Resume button: [resumeSessionOnServer], then this phone's own copy.
   static Future<TrackingModel> resumeSession(
     String userId,
     TrackingModel currentTracking,
@@ -286,7 +300,7 @@ class DataManager {
     final latest = await _repo.getLatestTracking(userId);
     final target = latest?.id == currentTracking.id ? latest! : currentTracking;
     if (target.isStopped) {
-      await _repo.resumeTracking(userId, target.id);
+      await resumeSessionOnServer(userId, target.id);
     }
     final resumed = target.copyWith(clearStopTime: true);
     await LocalStorageService.saveTracking(resumed);

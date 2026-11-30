@@ -8,6 +8,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/material.dart';
 import '../core/constants/app_constants.dart';
 import '../core/utils/failure_text.dart';
+import '../data/data_manager.dart';
 import '../data/repositories/firestore_repository.dart';
 import '../firebase_options.dart';
 import 'location_sync_service.dart';
@@ -84,11 +85,12 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
     // The watchdog may have auto-closed the session while this push was on its
     // way (it is delivered up to the push's TTL late). Reopen it if so, so the
-    // user finds themselves still punched in; never restart tracking for a
-    // session that is closed for any other reason.
-    if (!await _shouldRestartTracking(userId, trackingId)) {
-      print('[FCM] location_wakeup ignored — session is closed');
-      await ack({'wakeupResult': 'skipped: session closed'});
+    // user finds themselves still punched in. Tracking is restarted only for a
+    // session that is open — or that was reopened just now.
+    final skipReason = await _whySkipRestart(userId, trackingId);
+    if (skipReason != null) {
+      print('[FCM] location_wakeup ignored — $skipReason');
+      await ack({'wakeupResult': 'skipped: $skipReason'});
       return;
     }
 
@@ -125,40 +127,42 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   }
 }
 
-// autoClosedReason the watchdog writes when it punches a user out for sending
-// no location (functions/index.js). The only close a wake-up may undo.
-const _autoClosedNoLocation = 'no_location_data';
-
-/// Whether tracking should restart for a wake-up about [trackingId].
-///  - open session: yes
-///  - auto-closed by the watchdog: reopen it and yes — unless the user has
-///    started a newer session since, which must not end up with a second open
-///    one beside it
+/// Null when tracking should restart for a wake-up about [trackingId]; else why
+/// not.
+///  - open session: restart
+///  - auto-closed by the watchdog: resume it (the same server write as the
+///    Resume button) and restart — unless the user has started a newer session
+///    since, which must not end up with a second open one beside it
 ///  - closed any other way (the user punched out themselves), or gone: no
-/// A read or write that fails or hangs (a phone that is offline) answers yes,
-/// as before: sampling works offline, and the session is most likely open.
-Future<bool> _shouldRestartTracking(String userId, String trackingId) async {
+/// Anything that cannot be confirmed — the session cannot be read, or the
+/// resume fails — also means no: tracking must not start on a session whose
+/// state is unknown. The watchdog's next ping tries again.
+Future<String?> _whySkipRestart(String userId, String trackingId) async {
   try {
     final repo = FirestoreRepository();
     final tracking = await repo
         .getTrackingById(userId, trackingId)
         .timeout(const Duration(seconds: 8));
-    if (tracking == null) return false;
-    if (tracking.isActive) return true;
-    if (tracking.autoClosedReason != _autoClosedNoLocation) return false;
+    if (tracking == null) return 'session not found';
+    if (tracking.isActive) return null;
+    if (tracking.autoClosedReason != kAutoClosedNoLocation) {
+      return 'session closed';
+    }
 
     final latest =
         await repo.getLatestTracking(userId).timeout(const Duration(seconds: 8));
-    if (latest != null && latest.id != trackingId) return false;
+    if (latest != null && latest.id != trackingId) {
+      return 'a newer session exists';
+    }
 
-    await repo
-        .resumeTracking(userId, trackingId)
-        .timeout(const Duration(seconds: 8));
+    final resumed = await DataManager.resumeSessionOnServer(userId, trackingId,
+        onlyIfAutoClosed: true, timeout: const Duration(seconds: 10));
+    if (!resumed) return 'session closed';
     print('[FCM] resumed auto-closed session $trackingId');
-    return true;
+    return null;
   } catch (e) {
-    print('[FCM] could not check the session, restarting tracking anyway: $e');
-    return true;
+    print('[FCM] could not confirm the session: $e');
+    return 'session could not be confirmed';
   }
 }
 

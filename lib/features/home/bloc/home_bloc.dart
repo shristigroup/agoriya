@@ -103,7 +103,11 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     // out before restarting tracking for a session that no longer exists.
     if (await _reconcileAutoPunchOut(emit)) return;
 
-    await _ensureServiceMatchesTracking(tracking, emit);
+    // ...or reopened it behind our back (a late wake-up resumes a session the
+    // watchdog closed).
+    final reopened = await _reconcileReopened(emit);
+
+    await _ensureServiceMatchesTracking(reopened ?? tracking, emit);
     await _processBatch(emit);
   }
 
@@ -222,8 +226,11 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       await LocationTrackingService.start(userId, today, resumed.id);
       emit(current.copyWith(tracking: resumed));
     } catch (e) {
+      // Nothing was written (the resume is a transaction) and tracking was not
+      // started: the session is still closed, and the user can try again.
       print('[HomeBloc] resumeSession error: $e');
-      emit(HomeError(e.toString()));
+      emit(HomeError(ResumeMessages.forError(e)));
+      emit(current);
     }
   }
 
@@ -232,8 +239,14 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   Future<void> _onAppResumed(
       AppResumedEvent event, Emitter<HomeState> emit) async {
     if (state is! HomeLoaded) return;
-    final current = state as HomeLoaded;
-    if (current.tracking?.isPunchedIn != true) return;
+    var current = state as HomeLoaded;
+
+    // A session this phone has as auto-closed may have been reopened on the
+    // server meanwhile; if so carry on exactly as for any open session.
+    if (current.tracking?.isPunchedIn != true) {
+      if (await _reconcileReopened(emit) == null) return;
+      current = state as HomeLoaded;
+    }
 
     // First, has the server closed this session behind our back?
     if (await _reconcileAutoPunchOut(emit)) return;
@@ -300,6 +313,43 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       // resume/init tries again.
       print('[HomeBloc] reconcile skipped: $e');
       return false;
+    }
+  }
+
+  // The other direction: this phone has the session as closed by the watchdog,
+  // but the server has it open again. A wake-up that reaches the phone after
+  // the auto punch-out resumes the session on the server (the handler runs in
+  // its own isolate and cannot touch this isolate's local copy), so bring the
+  // local copy and the screen in line. Only for sessions the watchdog closed:
+  // those are the only ones a wake-up reopens, and it keeps this to one server
+  // read, and only after an auto punch-out. Returns the reopened session, or
+  // null if nothing changed.
+
+  Future<TrackingModel?> _reconcileReopened(Emitter<HomeState> emit) async {
+    final current = state;
+    if (current is! HomeLoaded) return null;
+    if (LocalStorageService.getUser()?.id != userId) return null;
+    final local = current.tracking;
+    if (local == null || !local.isStopped || !local.wasAutoClosed) return null;
+
+    try {
+      final remote =
+          await DataManager.fetchTrackingFromServer(userId, local.id);
+      if (remote == null || !remote.isActive) return null;
+
+      await LocalStorageService.saveTracking(remote);
+      await LocalStorageService.saveActiveTrackingId(remote.id);
+      final latest = state;
+      if (latest is HomeLoaded) {
+        emit(latest.copyWith(tracking: remote, clearAutoPunchedOut: true));
+      }
+      print('[HomeBloc] session ${local.id} was reopened on the server — '
+          'local state reconciled');
+      return remote;
+    } catch (e) {
+      // Offline etc. — leave things as they are; the next open tries again.
+      print('[HomeBloc] reopen check skipped: $e');
+      return null;
     }
   }
 
