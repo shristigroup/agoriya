@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:latlong2/latlong.dart';
 import '../core/constants/app_constants.dart';
 import '../core/utils/app_utils.dart';
@@ -70,7 +71,7 @@ class LocationTrackingService {
   /// Starts (or updates params on an already-running) tracking session.
   /// [trackingId] is the Tracking doc this session's samples belong to —
   /// the isolate needs it directly (not just userId/date) to write its
-  /// per-sample heartbeat to the right Firestore doc without a lookup.
+  /// heartbeat to the right Realtime Database entry without a lookup.
   /// [fresh] should be true ONLY for a genuine new punch-in — it tells the
   /// isolate to wipe its cursor state (currentBatch/pendingSampleCount/
   /// lastConfirmedPoint) before sampling begins. Every other caller (init
@@ -208,6 +209,9 @@ void _onStart(ServiceInstance service) async {
   // iOS:     persistent position stream (keeps the isolate alive in background).
   Timer? samplingTimer;
   Timer? heartbeatTimer; // liveness signal, independent of location updates
+  bool heartbeatDisabled = false; // autoPunchOutDisabled users send none
+  String? heartbeatCheckedFor; // user whose flag heartbeatDisabled reflects
+  Future<void>? heartbeatCheck; // the flag read in flight, if any
   StreamSubscription<Position>? positionSub;
 
   String _ts([DateTime? at]) {
@@ -265,21 +269,52 @@ void _onStart(ServiceInstance service) async {
     );
   }
 
-  // Best-effort direct Firestore write — a fast, cheap liveness signal the
-  // server-side watchdog polls, separate from (and much more frequent than)
-  // the actual location-batch sync HomeBloc drives. Never allowed to break
-  // sampling if the network is briefly down; not gated by LocationsBoxLock,
-  // since it touches Firestore directly, not the local locationsBox/
-  // settingsBox that lock protects.
+  // Users flagged `autoPunchOutDisabled: true` (set by hand for phones that
+  // cannot be made to keep tracking alive) are skipped by the watchdog, so
+  // their heartbeat would only cost a write. Read from the server rather than
+  // the local copy so a flag changed since sign-in still applies. Asked once
+  // per user; a failed read counts as "not disabled" and is retried on the
+  // next setParams.
+  Future<void> checkHeartbeatDisabled() async {
+    final id = userId;
+    if (id == null || heartbeatCheckedFor == id) return;
+    // One read even when the timer and setParams ask at the same moment.
+    return heartbeatCheck ??= () async {
+      try {
+        final snap = await FirebaseFirestore.instance
+            .collection(AppConstants.usersCollection)
+            .doc(id)
+            .get()
+            .timeout(const Duration(seconds: 10));
+        heartbeatDisabled = snap.data()?['autoPunchOutDisabled'] == true;
+        heartbeatCheckedFor = id;
+        print('[LocationService] heartbeat '
+            '${heartbeatDisabled ? 'disabled' : 'enabled'} for $id');
+      } catch (e) {
+        print('[LocationService] checkHeartbeatDisabled error: $e');
+      } finally {
+        heartbeatCheck = null;
+      }
+    }();
+  }
+
+  // Best-effort liveness signal the server-side watchdog polls, separate from
+  // (and much more frequent than) the actual location-batch sync HomeBloc
+  // drives. It goes to the Realtime Database, which bills by bytes rather than
+  // per write like Firestore. Never allowed to break sampling if the network is
+  // briefly down; not gated by LocationsBoxLock, since it touches neither the
+  // local locationsBox nor settingsBox that lock protects.
   Future<void> writeHeartbeat() async {
     if (userId == null || trackingId == null) return;
+    // Users the server never auto punches out need no liveness signal.
+    await checkHeartbeatDisabled();
+    if (heartbeatDisabled) return;
     try {
-      await FirebaseFirestore.instance
-          .collection('Users')
-          .doc(userId)
-          .collection('Tracking')
-          .doc(trackingId)
-          .update({'locationHeartbeatTimestamp': FieldValue.serverTimestamp()});
+      await FirebaseDatabase.instanceFor(
+              app: Firebase.app(), databaseURL: AppConstants.rtdbUrl)
+          .ref('${AppConstants.heartbeatPath}/${AppConstants.heartbeatKey(userId!)}')
+          .set({'ts': ServerValue.timestamp, 'trackingId': trackingId})
+          .timeout(const Duration(seconds: 10));
     } catch (e) {
       print('[LocationService] writeHeartbeat error: $e');
     }
@@ -454,6 +489,7 @@ void _onStart(ServiceInstance service) async {
     }
     print('[LocationService] setParams received → userId=$userId, '
         'date=$date, trackingId=$trackingId, fresh=$fresh');
+    writeHeartbeat(); // not awaited: sampling must not wait on the network
     if (Platform.isAndroid) {
       collectLocation(); // immediate first point; timer handles the rest
     } else {
@@ -567,7 +603,7 @@ void _onStart(ServiceInstance service) async {
   // userId/trackingId are set.)
   writeHeartbeat();
   heartbeatTimer = Timer.periodic(
-    Duration(seconds: AppConstants.locationSamplingSeconds),
+    Duration(seconds: AppConstants.heartbeatIntervalSeconds),
     (_) => writeHeartbeat(),
   );
 }

@@ -62,6 +62,26 @@ class AppConstants {
       int.fromEnvironment('LOCATION_SAMPLE_INTERVAL_MINUTE', defaultValue: 1);
   static const int locationSamplingSeconds = locationSampleIntervalMinutes * 60;
 
+  // Minutes between liveness heartbeats. The watchdog treats a session as
+  // stale after twice this (functions/index.js, HEARTBEAT_INTERVAL_MINUTE).
+  static const int heartbeatIntervalMinutes =
+      int.fromEnvironment('HEARTBEAT_INTERVAL_MINUTE', defaultValue: 1);
+  static const int heartbeatIntervalSeconds = heartbeatIntervalMinutes * 60;
+
+  // The heartbeat goes to the Realtime Database, which bills by bytes rather
+  // than per write. Set RTDB_URL (via --dart-define) if the instance is not at
+  // the default address below.
+  static const String rtdbUrl = String.fromEnvironment('RTDB_URL',
+      defaultValue:
+          'https://agoriya-app-default-rtdb.asia-southeast1.firebasedatabase.app');
+  static const String heartbeatPath = 'heartbeat';
+
+  /// Realtime Database key for a user's heartbeat. A key cannot hold
+  /// . # $ [ ] / and ids are first-last-phone with free-text names, so those
+  /// become "_". database.rules.json and functions/heartbeat.js do the same.
+  static String heartbeatKey(String userId) =>
+      userId.replaceAll(RegExp(r'[.#$\[\]/]'), '_');
+
   // Minutes of samples collected before a batch auto-syncs. 9, not 10: a sync
   // sends [previous batch's last point, the point held back last time, then
   // this batch's new points minus the newest, which is held back again] to

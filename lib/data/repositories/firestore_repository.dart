@@ -202,6 +202,7 @@ class FirestoreRepository {
       'stopTime': FieldValue.delete(),
       'isPunchedIn': true,
       'autoClosedReason': FieldValue.delete(),
+      'autoClosedDetail': FieldValue.delete(),
     });
   }
 
