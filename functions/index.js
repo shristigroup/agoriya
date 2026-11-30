@@ -1,7 +1,7 @@
 const { onDocumentWritten, onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { classifyAutoClose, isDeadTokenError } = require("./autoClose");
-const { HEARTBEAT_PATH, heartbeatKey, heartbeatAtMs } = require("./heartbeat");
+const { HEARTBEAT_PATH, heartbeatAtMs } = require("./heartbeat");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
 
@@ -92,7 +92,7 @@ exports.onTrackingWrite = onDocumentWritten(
     // sessions, so a closed session's entry goes with its punch-out. Do it
     // before the reads below, which return early for users without a manager.
     // if (isPunchOut) {
-    //   await admin.database().ref(`${HEARTBEAT_PATH}/${heartbeatKey(userId)}`).remove();
+    //   await admin.database().ref(`${HEARTBEAT_PATH}/${userId}`).remove();
     // }
 
     const userDoc = await db.collection("Users").doc(userId).get();
@@ -104,10 +104,9 @@ exports.onTrackingWrite = onDocumentWritten(
     // phone that dies before its first heartbeat is still watched. Users the
     // watchdog skips (autoPunchOutDisabled) stay out of the tree.
     // if ((isPunchIn || isResume) && user.autoPunchOutDisabled !== true) {
-    //   await admin.database().ref(`${HEARTBEAT_PATH}/${heartbeatKey(userId)}`).set({
+    //   await admin.database().ref(`${HEARTBEAT_PATH}/${userId}`).set({
     //     ts: admin.database.ServerValue.TIMESTAMP,
     //     trackingId: event.params.trackingId,
-    //     userId,
     //   });
     // }
 
@@ -275,7 +274,7 @@ exports.onCommentWrite = onDocumentCreated(
 // stopTime write itself, regardless of who/what made it.
 const HEARTBEAT_STALE_THRESHOLD_MS = 2 * HEARTBEAT_INTERVAL_MINUTE * 60 * 1000;
 
-// Every heartbeat in the Realtime Database, as { key: { ts, trackingId } } —
+// Every heartbeat in the Realtime Database, as { userId: { ts, trackingId } } —
 // one small read per run, however many users there are. If it fails (or the
 // database does not exist yet) the watchdog still works from the Firestore
 // heartbeat alone, which only older builds write, so a failure here must not
@@ -316,10 +315,10 @@ async function readRtdbHeartbeats() {
 // async function staleOpenSessions(rtdbHeartbeats, now) {
 //   const stale = [];
 //   await Promise.all(Object.entries(rtdbHeartbeats).map(async ([key, entry]) => {
-//     // userId is in the value because the key has characters replaced.
-//     if (!entry || !entry.userId || !entry.trackingId) return;
+//     // The key is the user id.
+//     if (!entry || !entry.trackingId) return;
 //     if (now - entry.ts < HEARTBEAT_STALE_THRESHOLD_MS) return;
-//     const doc = await db.collection("Users").doc(entry.userId)
+//     const doc = await db.collection("Users").doc(key)
 //       .collection("Tracking").doc(entry.trackingId).get();
 //     if (!doc.exists || doc.data().isPunchedIn !== true) {
 //       await admin.database().ref(`${HEARTBEAT_PATH}/${key}`).remove();
@@ -361,7 +360,7 @@ exports.locationTrackingWatchdog = onSchedule(
 
       const heartbeatAt = heartbeatAtMs({
         tracking: data,
-        rtdbEntry: rtdbHeartbeats[heartbeatKey(userId)],
+        rtdbEntry: rtdbHeartbeats[userId],
         trackingId,
         now,
       });

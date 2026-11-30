@@ -1,7 +1,7 @@
 // Liveness heartbeat helpers, shared by the watchdog and its tests
 // (functions/test/heartbeat.test.js).
 //
-// The app writes `heartbeat/{key}` = { ts, trackingId, userId } to the Realtime
+// The app writes `heartbeat/{userId}` = { ts, trackingId } to the Realtime
 // Database once a minute while a session is being tracked (Realtime Database
 // bills by bytes stored/downloaded, not per write, unlike Firestore). Builds
 // that predate this still write `locationHeartbeatTimestamp` on the Tracking
@@ -9,14 +9,10 @@
 // on a build that writes to the Realtime Database, that fallback goes (see
 // "AFTER MIGRATION" in index.js).
 
+// The user id is used as the key as it is. A Realtime Database key cannot hold
+// . # $ [ ] / — which is why firestore.rules refuses those characters in a
+// user's first and last name (the id is first-last-phone).
 const HEARTBEAT_PATH = "heartbeat";
-
-// Realtime Database keys cannot contain . # $ [ ] / — user ids are
-// first-last-phone with free-text names, so those characters are replaced.
-// database.rules.json and the app (AppConstants.heartbeatKey) do the same.
-function heartbeatKey(userId) {
-  return String(userId).replace(/[.#$\[\]/]/g, "_");
-}
 
 function millis(ts) {
   if (ts && typeof ts.toMillis === "function") return ts.toMillis();
@@ -47,4 +43,4 @@ function heartbeatAtMs({ tracking, rtdbEntry, trackingId, now }) {
   return started !== null ? started : now;
 }
 
-module.exports = { HEARTBEAT_PATH, heartbeatKey, heartbeatAtMs };
+module.exports = { HEARTBEAT_PATH, heartbeatAtMs };

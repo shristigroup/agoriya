@@ -76,12 +76,6 @@ class AppConstants {
           'https://agoriya-app-default-rtdb.asia-southeast1.firebasedatabase.app');
   static const String heartbeatPath = 'heartbeat';
 
-  /// Realtime Database key for a user's heartbeat. A key cannot hold
-  /// . # $ [ ] / and ids are first-last-phone with free-text names, so those
-  /// become "_". database.rules.json and functions/heartbeat.js do the same.
-  static String heartbeatKey(String userId) =>
-      userId.replaceAll(RegExp(r'[.#$\[\]/]'), '_');
-
   // Minutes of samples collected before a batch auto-syncs. 9, not 10: a sync
   // sends [previous batch's last point, the point held back last time, then
   // this batch's new points minus the newest, which is held back again] to

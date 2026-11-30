@@ -7,6 +7,7 @@ import '../bloc/auth_bloc.dart';
 import '../bloc/auth_event.dart';
 import '../bloc/auth_state.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/app_utils.dart';
 import '../../../data/repositories/firestore_repository.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/models/org_code_model.dart';
@@ -391,8 +392,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                           hintText: 'First name',
                                           suffixIcon: _prefillingUser ? _fieldSpinner() : null,
                                         ),
-                                        validator: (v) =>
-                                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                                        validator: AppUtils.validateName,
                                       ),
                                     ),
                                     const SizedBox(width: 12),
@@ -405,8 +405,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                           hintText: 'Last name',
                                           suffixIcon: _prefillingUser ? _fieldSpinner() : null,
                                         ),
-                                        validator: (v) =>
-                                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                                        validator: AppUtils.validateName,
                                       ),
                                     ),
                                   ],

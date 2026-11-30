@@ -1,16 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { heartbeatKey, heartbeatAtMs } = require("../heartbeat");
+const { heartbeatAtMs } = require("../heartbeat");
 
 const ts = (ms) => ({ toMillis: () => ms });
 const NOW = 1_000_000;
 const ID = "2026-11-30_10:00:00";
-
-test("heartbeatKey replaces the characters Realtime Database forbids", () => {
-  assert.strictEqual(heartbeatKey("dr.-rao-+919999999999"), "dr_-rao-+919999999999");
-  assert.strictEqual(heartbeatKey("a#b$c[d]e/f"), "a_b_c_d_e_f");
-  assert.strictEqual(heartbeatKey("asha-patil-+911234567890"), "asha-patil-+911234567890");
-});
 
 test("takes the newer of the Realtime Database and Firestore heartbeats", () => {
   const tracking = { locationHeartbeatTimestamp: ts(500) };
