@@ -226,8 +226,7 @@ class FirestoreRepository {
   /// punch-out is never undone on their behalf. The state is re-checked inside
   /// the transaction, so a punch-out that lands in between is respected.
   Future<bool> resumeTracking(String userId, String trackingId,
-      {bool onlyIfAutoClosed = false,
-      Duration timeout = kUserWaitingWriteTimeout}) async {
+      {bool onlyIfAutoClosed = false}) async {
     final ref = _trackingDoc(userId, trackingId);
     return _db.runTransaction((tx) async {
       final snap = await tx.get(ref);
@@ -244,7 +243,7 @@ class FirestoreRepository {
         'autoClosedDetail': FieldValue.delete(),
       });
       return true;
-    }, timeout: timeout);
+    }, timeout: kUserWaitingWriteTimeout);
   }
 
   /// Overwrites the full locations array and distance on the Tracking doc.

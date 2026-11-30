@@ -284,8 +284,7 @@ void _onStart(ServiceInstance service) async {
         final snap = await FirebaseFirestore.instance
             .collection(AppConstants.usersCollection)
             .doc(id)
-            .get()
-            .timeout(const Duration(seconds: 10));
+            .get();
         heartbeatDisabled = snap.data()?['autoPunchOutDisabled'] == true;
         heartbeatCheckedFor = id;
         print('[LocationService] heartbeat '
@@ -313,8 +312,7 @@ void _onStart(ServiceInstance service) async {
       await FirebaseDatabase.instanceFor(
               app: Firebase.app(), databaseURL: AppConstants.rtdbUrl)
           .ref('${AppConstants.heartbeatPath}/$userId')
-          .set({'ts': ServerValue.timestamp, 'trackingId': trackingId})
-          .timeout(const Duration(seconds: 10));
+          .set({'ts': ServerValue.timestamp, 'trackingId': trackingId});
     } catch (e) {
       print('[LocationService] writeHeartbeat error: $e');
     }

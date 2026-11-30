@@ -285,10 +285,9 @@ class DataManager {
   /// the caller must not carry on as if resumed. Returns false only when
   /// [onlyIfAutoClosed] is set and the session was closed some other way.
   static Future<bool> resumeSessionOnServer(String userId, String trackingId,
-          {bool onlyIfAutoClosed = false, Duration? timeout}) =>
+          {bool onlyIfAutoClosed = false}) =>
       _repo.resumeTracking(userId, trackingId,
-          onlyIfAutoClosed: onlyIfAutoClosed,
-          timeout: timeout ?? kUserWaitingWriteTimeout);
+          onlyIfAutoClosed: onlyIfAutoClosed);
 
   /// The Resume button: [resumeSessionOnServer], then this phone's own copy.
   static Future<TrackingModel> resumeSession(

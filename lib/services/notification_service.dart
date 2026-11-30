@@ -140,23 +140,20 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 Future<String?> _whySkipRestart(String userId, String trackingId) async {
   try {
     final repo = FirestoreRepository();
-    final tracking = await repo
-        .getTrackingById(userId, trackingId)
-        .timeout(const Duration(seconds: 8));
+    final tracking = await repo.getTrackingById(userId, trackingId);
     if (tracking == null) return 'session not found';
     if (tracking.isActive) return null;
     if (tracking.autoClosedReason != kAutoClosedNoLocation) {
       return 'session closed';
     }
 
-    final latest =
-        await repo.getLatestTracking(userId).timeout(const Duration(seconds: 8));
+    final latest = await repo.getLatestTracking(userId);
     if (latest != null && latest.id != trackingId) {
       return 'a newer session exists';
     }
 
     final resumed = await DataManager.resumeSessionOnServer(userId, trackingId,
-        onlyIfAutoClosed: true, timeout: const Duration(seconds: 10));
+        onlyIfAutoClosed: true);
     if (!resumed) return 'session closed';
     print('[FCM] resumed auto-closed session $trackingId');
     return null;
