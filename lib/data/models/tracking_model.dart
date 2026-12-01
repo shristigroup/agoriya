@@ -105,6 +105,7 @@ class TrackingModel {
             ? DateTime.parse(json['stopTime'] as String)
             : null,
         punchInImage: json['punchInImage'] as String?,
+        autoClosedReason: json['autoClosedReason'] as String?,
         distance: (json['distance'] as num?)?.toDouble() ?? 0.0,
         visitCount: (json['visitCount'] as num?)?.toInt() ?? 0,
         lastBatchSyncedAt:
@@ -123,6 +124,7 @@ class TrackingModel {
         'punchInImage': punchInImage,
         'distance': distance,
         'visitCount': visitCount,
+        'autoClosedReason': autoClosedReason,
         'lastBatchSyncedAt': lastBatchSyncedAt?.toIso8601String(),
       };
 

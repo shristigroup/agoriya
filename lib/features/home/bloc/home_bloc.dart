@@ -103,7 +103,11 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     // out before restarting tracking for a session that no longer exists.
     if (await _reconcileAutoPunchOut(emit)) return;
 
-    await _ensureServiceMatchesTracking(tracking, emit);
+    // ...or reopened it (a late wake-up resumes a session the watchdog closed).
+    final reopened = await _reconcileReopened(emit);
+
+    await _ensureServiceMatchesTracking(reopened ?? tracking, emit,
+        resendParams: true);
     await _processBatch(emit);
   }
 
@@ -118,7 +122,10 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       // fresh: true — a genuine new session, so the isolate wipes any
       // leftover cursor state (currentBatch/pendingSampleCount/
       // lastConfirmedPoint) from a previous day/session before sampling.
-      await LocationTrackingService.start(userId, today, tracking.id, fresh: true);
+      // The one place autoPunchOutDisabled is read; the isolate keeps it.
+      await LocationTrackingService.start(userId, today, tracking.id,
+          fresh: true,
+          heartbeatDisabled: await DataManager.isAutoPunchOutDisabled(userId));
       emit(PunchInSuccess(tracking));
     } catch (e) {
       emit(HomeError(e.toString()));
@@ -222,8 +229,10 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       await LocationTrackingService.start(userId, today, resumed.id);
       emit(current.copyWith(tracking: resumed));
     } catch (e) {
+      // Nothing was written and tracking was not started; the user can retry.
       print('[HomeBloc] resumeSession error: $e');
-      emit(HomeError(e.toString()));
+      emit(HomeError(ResumeMessages.forError(e)));
+      emit(current);
     }
   }
 
@@ -232,8 +241,13 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   Future<void> _onAppResumed(
       AppResumedEvent event, Emitter<HomeState> emit) async {
     if (state is! HomeLoaded) return;
-    final current = state as HomeLoaded;
-    if (current.tracking?.isPunchedIn != true) return;
+    var current = state as HomeLoaded;
+
+    // An auto-closed session may have been reopened on the server meanwhile.
+    if (current.tracking?.isPunchedIn != true) {
+      if (await _reconcileReopened(emit) == null) return;
+      current = state as HomeLoaded;
+    }
 
     // First, has the server closed this session behind our back?
     if (await _reconcileAutoPunchOut(emit)) return;
@@ -303,6 +317,38 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     }
   }
 
+  // The local copy says the watchdog closed the session, but a late wake-up
+  // reopened it on the server (its isolate can't update this one's copy): bring
+  // the copy and the screen in line. Returns the reopened session, or null.
+
+  Future<TrackingModel?> _reconcileReopened(Emitter<HomeState> emit) async {
+    final current = state;
+    if (current is! HomeLoaded) return null;
+    if (LocalStorageService.getUser()?.id != userId) return null;
+    final local = current.tracking;
+    if (local == null || !local.isStopped || !local.wasAutoClosed) return null;
+
+    try {
+      final remote =
+          await DataManager.fetchTrackingFromServer(userId, local.id);
+      if (remote == null || !remote.isActive) return null;
+
+      await LocalStorageService.saveTracking(remote);
+      await LocalStorageService.saveActiveTrackingId(remote.id);
+      final latest = state;
+      if (latest is HomeLoaded) {
+        emit(latest.copyWith(tracking: remote, clearAutoPunchedOut: true));
+      }
+      print('[HomeBloc] session ${local.id} was reopened on the server — '
+          'local state reconciled');
+      return remote;
+    } catch (e) {
+      // Offline etc. — leave things as they are; the next open tries again.
+      print('[HomeBloc] reopen check skipped: $e');
+      return null;
+    }
+  }
+
   // ── App Paused (backgrounded) ─────────────────────────────────────────────
 
   Future<void> _onAppPaused(
@@ -336,8 +382,11 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   // left in a session that can't track. Permissions are only ever REQUESTED
   // from the punch-in flow in home_screen.dart, never from here.
 
+  // [resendParams]: on a cold start the plugin may already have started the
+  // service (boot, app update) with no user or session; start() then sends them.
   Future<void> _ensureServiceMatchesTracking(
-      TrackingModel? tracking, Emitter<HomeState> emit) async {
+      TrackingModel? tracking, Emitter<HomeState> emit,
+      {bool resendParams = false}) async {
     if (state is! HomeLoaded) return;
     emit((state as HomeLoaded).copyWith(isRefreshing: true));
 
@@ -346,7 +395,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     if (tracking?.isPunchedIn == true) {
       final missing = await _missingRequiredPermissions();
       if (missing.isEmpty) {
-        if (!serviceRunning) {
+        if (!serviceRunning || resendParams) {
           await LocationTrackingService.start(
               userId, AppUtils.todayKey(), tracking!.id);
         }

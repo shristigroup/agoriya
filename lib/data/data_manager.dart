@@ -211,6 +211,10 @@ class DataManager {
 
   // ─── Punch In ──────────────────────────────────────────────────────────────
 
+  /// Read once, at punch-in; the tracking isolate keeps it for the session.
+  static Future<bool> isAutoPunchOutDisabled(String userId) =>
+      _repo.isAutoPunchOutDisabled(userId);
+
   static Future<TrackingModel> punchIn(
     String userId,
     String date,
@@ -277,6 +281,15 @@ class DataManager {
 
   // ─── Resume Session ────────────────────────────────────────────────────────
 
+  /// The resume write, shared by the Resume button and the wake-up handler.
+  /// Touches no Hive box, so it is safe in the handler's isolate. Throws if the
+  /// server was unreachable (nothing written); false only if [onlyIfAutoClosed]
+  /// is set and the session was closed some other way.
+  static Future<bool> resumeSessionOnServer(String userId, String trackingId,
+          {bool onlyIfAutoClosed = false}) =>
+      _repo.resumeTracking(userId, trackingId,
+          onlyIfAutoClosed: onlyIfAutoClosed);
+
   static Future<TrackingModel> resumeSession(
     String userId,
     TrackingModel currentTracking,
@@ -286,7 +299,7 @@ class DataManager {
     final latest = await _repo.getLatestTracking(userId);
     final target = latest?.id == currentTracking.id ? latest! : currentTracking;
     if (target.isStopped) {
-      await _repo.resumeTracking(userId, target.id);
+      await resumeSessionOnServer(userId, target.id);
     }
     final resumed = target.copyWith(clearStopTime: true);
     await LocalStorageService.saveTracking(resumed);
