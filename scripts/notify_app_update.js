@@ -24,10 +24,12 @@
  *   android: { latestBuild: 20, minBuild: 0, storeUrl: "https://play.google.com/store/apps/details?id=com.agoriya.app" }
  *   ios:     { latestBuild: 20, minBuild: 0, storeUrl: "https://apps.apple.com/app/id..." }
  *   downloadUrl (optional): overrides the page the push opens.
- * (storeUrl is used by the punch-in version gate, not by this script.)
+ * (storeUrl is also used by the punch-in version gate.)
  *
- * Tapping the push opens the download page (DEFAULT_DOWNLOAD_URL), which has
- * both the Play Store and TestFlight buttons. Builds that predate the
+ * Tapping the push opens the user's platform storeUrl from Config/app (Play Store
+ * for android, TestFlight/App Store for ios). If that is missing (or the user's
+ * platform is unknown) it opens Config/app.downloadUrl, else DEFAULT_DOWNLOAD_URL,
+ * a page with both buttons. --url overrides all of these. Builds that predate the
  * `app_update` handler just open the app instead — so the text also names the
  * page, for them to type.
  *
@@ -39,9 +41,8 @@ const admin = require(path.join(__dirname, "..", "functions", "node_modules", "f
 
 const DEFAULT_DOWNLOAD_URL = "https://tf.shristigroup.com/#download";
 
-const DEFAULT_TITLE = "Update TrackFolks";
-const DEFAULT_BODY = "A new version of TrackFolks is available. Update it from the Play Store, " +
-  "or open tf.shristigroup.com and tap Download.";
+const DEFAULT_TITLE = "Mandatory app update";
+const DEFAULT_BODY = "New version of app is available. Punchin will be disabled for people on old version";
 const BATCH = 10; // messages sent in parallel; progress is printed after each batch
 
 const USAGE = `
@@ -62,7 +63,8 @@ Options:
   --code <ORG>       only the users of this organisation code
   --title "<text>"   notification title (default: "${DEFAULT_TITLE}")
   --body "<text>"    notification text  (default: "${DEFAULT_BODY}")
-  --url <url>        page a tap opens, on builds 3.0.0+20 and later (default: ${DEFAULT_DOWNLOAD_URL})
+  --url <url>        page a tap opens for everyone, on builds 3.0.0+20 and later
+                     (default: the user's Config/app.<platform>.storeUrl, else ${DEFAULT_DOWNLOAD_URL})
   --yes              with --send: skip the "type send" question
   --help             show this
 
@@ -150,7 +152,9 @@ const db = admin.firestore();
     console.error("Config/app has no latestBuild for either platform — nothing to compare against.");
     process.exit(1);
   }
-  const downloadUrl = URL_OVERRIDE || cfg.downloadUrl || DEFAULT_DOWNLOAD_URL;
+  const fallbackUrl = cfg.downloadUrl || DEFAULT_DOWNLOAD_URL;
+  const urlFor = (platform) =>
+    URL_OVERRIDE || ((platform && (cfg[platform] || {}).storeUrl) || fallbackUrl);
   if (!USER_MODE) {
     console.log(`Latest builds → android: ${latest.android || "(unset)"}, ios: ${latest.ios || "(unset)"}`);
   }
@@ -190,6 +194,7 @@ const db = admin.firestore();
       token: u.fcmToken,
       build,
       platform,
+      url: urlFor(platform),
     });
   }
 
@@ -206,8 +211,11 @@ const db = admin.firestore();
   console.log("\nMessage (" + TITLE.length + " + " + BODY.length + " characters):");
   console.log(`  Title: ${TITLE}`);
   console.log(`  Body:  ${BODY}`);
-  console.log(`  Tap:   opens ${downloadUrl} — only on builds that handle app_update; older builds just open the app`);
-  console.log("  Plain notification: no action buttons.\n");
+  console.log("  Tap:   opens (only on builds that handle app_update; older builds just open the app)");
+  for (const url of new Set(targets.map((t) => t.url))) {
+    console.log(`           ${url}  ← ${targets.filter((t) => t.url === url).length} user(s)`);
+  }
+  console.log("  Tapping the notification opens the link above (no separate action button).\n");
 
   if (targets.length === 0) {
     console.log("Nobody to notify.");
@@ -234,7 +242,6 @@ const db = admin.firestore();
   }
 
   const notification = { title: TITLE, body: BODY };
-  const data = { type: "app_update", url: downloadUrl };
   const width = String(targets.length).length;
 
   let ok = 0, done = 0;
@@ -244,7 +251,7 @@ const db = admin.firestore();
     const res = await admin.messaging().sendEach(chunk.map((t) => ({
       token: t.token,
       notification,
-      data,
+      data: { type: "app_update", url: t.url },
       android: { priority: "high" },
     })));
     res.responses.forEach((r, idx) => {
