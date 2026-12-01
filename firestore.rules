@@ -27,6 +27,14 @@ service cloud.firestore {
           cfg.get(user.get('platform', 'android'), {}).get('minBuild', 0);
     }
 
+    // The user id (first-last-phone) is also the key of the user's heartbeat in
+    // the Realtime Database, which cannot hold . # $ [ ] / — so names may not.
+    function nameIsKeySafe(data) {
+      return data.get('firstName', '') is string && data.get('lastName', '') is string &&
+        !data.get('firstName', '').matches('[\\s\\S]*[.#$\\[\\]/][\\s\\S]*') &&
+        !data.get('lastName', '').matches('[\\s\\S]*[.#$\\[\\]/][\\s\\S]*');
+    }
+
     // Whether the caller is the owner of this org code (Codes/{code}.userId).
     function isCodeOwner(code) {
       return isSignedIn() &&
@@ -119,12 +127,17 @@ service cloud.firestore {
     // ─── Users ───────────────────────────────────────────────────────────────
     match /Users/{userId} {
       // Create: custom claim not set yet at first creation — verify via auth.uid
-      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn() && request.resource.data.uid == request.auth.uid &&
+        nameIsKeySafe(request.resource.data);
       // Read / update / delete: self or any manager in the chain
-      allow read, update, delete: if isSignedIn() && (
+      allow read, delete: if isSignedIn() && (
         request.auth.token.userId == userId ||
         request.auth.token.userId in resource.data.get('managers', [])
       );
+      allow update: if isSignedIn() && (
+        request.auth.token.userId == userId ||
+        request.auth.token.userId in resource.data.get('managers', [])
+      ) && nameIsKeySafe(request.resource.data);
 
       match /Tracking/{trackingId} {
         allow read, delete: if canAccessUser(userId);

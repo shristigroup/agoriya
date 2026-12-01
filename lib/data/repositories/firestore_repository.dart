@@ -29,6 +29,10 @@ class FirestoreDocumentSizeLimitException implements Exception {
 /// acknowledged them, so without a limit an offline write waits forever.
 const Duration kUserWaitingWriteTimeout = Duration(seconds: 20);
 
+/// autoClosedReason the watchdog writes (functions/index.js); the only close a
+/// wake-up may undo.
+const String kAutoClosedNoLocation = 'no_location_data';
+
 /// The final locations write is the whole points array (tens of KB), so it
 /// gets longer on a slow connection.
 const Duration kLocationsWriteTimeout = Duration(seconds: 30);
@@ -95,6 +99,18 @@ class FirestoreRepository {
     );
   }
 
+  /// Whether the watchdog skips this user, so no heartbeat is needed. A failed
+  /// read counts as "not disabled": better a spare heartbeat than a failed
+  /// punch-in.
+  Future<bool> isAutoPunchOutDisabled(String userId) async {
+    try {
+      final doc = await _users.doc(userId).get();
+      return (doc.data() as Map<String, dynamic>?)?['autoPunchOutDisabled'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<UserModel?> getUserById(String userId) async {
     final doc = await _users.doc(userId).get();
     if (!doc.exists) return null;
@@ -155,16 +171,25 @@ class FirestoreRepository {
   }
 
   /// Sets stopTime on the Tracking doc (punch-out).
+  ///
+  /// A transaction, not an update: an update made offline is queued and lands
+  /// later, even after the user was told it failed. A transaction queues
+  /// nothing, so when it throws, nothing was written.
   Future<void> closeTracking(
       String userId, String trackingId, DateTime stopTime,
       {String? reason, Map<String, dynamic>? anomaly}) async {
+    final ref = _trackingDoc(userId, trackingId);
     try {
-      await _trackingDoc(userId, trackingId).update({
-        'stopTime': Timestamp.fromDate(stopTime),
-        'isPunchedIn': false,
-        if (reason != null) 'punchOutReason': reason,
-        if (anomaly != null) 'punchOutAnomaly': anomaly,
-      }).timeout(kUserWaitingWriteTimeout);
+      await _db.runTransaction((tx) async {
+        final snap = await tx.get(ref);
+        if (!snap.exists) throw StateError('Tracking $trackingId not found');
+        tx.update(ref, {
+          'stopTime': Timestamp.fromDate(stopTime),
+          'isPunchedIn': false,
+          if (reason != null) 'punchOutReason': reason,
+          if (anomaly != null) 'punchOutAnomaly': anomaly,
+        });
+      }, timeout: kUserWaitingWriteTimeout);
     } on FirebaseException catch (e) {
       if (_isDocumentSizeLimitError(e)) {
         throw FirestoreDocumentSizeLimitException(
@@ -181,30 +206,47 @@ class FirestoreRepository {
   Future<void> closeTrackingFreeingSpace(
       String userId, String trackingId, DateTime stopTime,
       {String? reason, Map<String, dynamic>? anomaly}) async {
-    final doc = await _trackingDoc(userId, trackingId)
-        .get()
-        .timeout(kUserWaitingWriteTimeout);
-    final data = doc.data() as Map<String, dynamic>?;
-    final locations =
-        List<Map<String, dynamic>>.from(data?['locations'] as List? ?? []);
-    if (locations.isNotEmpty) locations.removeLast();
+    final ref = _trackingDoc(userId, trackingId);
+    await _db.runTransaction((tx) async {
+      final doc = await tx.get(ref);
+      final data = doc.data() as Map<String, dynamic>?;
+      final locations =
+          List<Map<String, dynamic>>.from(data?['locations'] as List? ?? []);
+      if (locations.isNotEmpty) locations.removeLast();
 
-    await _trackingDoc(userId, trackingId).update({
-      'locations': locations,
-      'stopTime': Timestamp.fromDate(stopTime),
-      'isPunchedIn': false,
-      if (reason != null) 'punchOutReason': reason,
-      if (anomaly != null) 'punchOutAnomaly': anomaly,
-    }).timeout(kUserWaitingWriteTimeout);
+      tx.update(ref, {
+        'locations': locations,
+        'stopTime': Timestamp.fromDate(stopTime),
+        'isPunchedIn': false,
+        if (reason != null) 'punchOutReason': reason,
+        if (anomaly != null) 'punchOutAnomaly': anomaly,
+      });
+    }, timeout: kUserWaitingWriteTimeout);
   }
 
-  /// Clears stopTime (resume session).
-  Future<void> resumeTracking(String userId, String trackingId) async {
-    await _trackingDoc(userId, trackingId).update({
-      'stopTime': FieldValue.delete(),
-      'isPunchedIn': true,
-      'autoClosedReason': FieldValue.delete(),
-    });
+  /// Reopens a closed session — the one resume write (a transaction, like
+  /// [closeTracking]). True when the session is open afterwards; false when
+  /// [onlyIfAutoClosed] is set and it was closed any other way, so a user's own
+  /// punch-out is never undone for them.
+  Future<bool> resumeTracking(String userId, String trackingId,
+      {bool onlyIfAutoClosed = false}) async {
+    final ref = _trackingDoc(userId, trackingId);
+    return _db.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      if (!snap.exists) throw StateError('Tracking $trackingId not found');
+      final data = snap.data() as Map<String, dynamic>;
+      if (data['stopTime'] == null) return true;
+      if (onlyIfAutoClosed && data['autoClosedReason'] != kAutoClosedNoLocation) {
+        return false;
+      }
+      tx.update(ref, {
+        'stopTime': FieldValue.delete(),
+        'isPunchedIn': true,
+        'autoClosedReason': FieldValue.delete(),
+        'autoClosedDetail': FieldValue.delete(),
+      });
+      return true;
+    }, timeout: kUserWaitingWriteTimeout);
   }
 
   /// Overwrites the full locations array and distance on the Tracking doc.

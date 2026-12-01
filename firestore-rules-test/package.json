@@ -1,9 +1,9 @@
 {
   "name": "firestore-rules-test",
   "private": true,
-  "description": "Tests firestore.rules against the local Firestore emulator. Run: npm test",
+  "description": "Tests firestore.rules and database.rules.json against the local emulators. Run: npm test",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project demo-agoriya \"node --test --test-concurrency=1\""
+    "test": "firebase emulators:exec --only firestore,database --project demo-agoriya \"node --test --test-concurrency=1\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",

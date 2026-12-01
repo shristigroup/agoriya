@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:agoriya/data/models/tracking_model.dart';
 import 'package:agoriya/services/network_check.dart';
 import 'package:agoriya/services/punch_out_errors.dart';
 
@@ -89,6 +90,50 @@ void main() {
       ]) {
         expect(m, contains('still punched in'));
       }
+    });
+  });
+
+  group('ResumeMessages.forError', () {
+    test('unreachable server vs anything else', () {
+      expect(ResumeMessages.forError(TimeoutException('x')),
+          ResumeMessages.unreachable);
+      expect(
+          ResumeMessages.forError(
+              FirebaseException(plugin: 'cloud_firestore', code: 'unavailable')),
+          ResumeMessages.unreachable);
+      expect(ResumeMessages.forError(StateError('boom')),
+          ResumeMessages.generic);
+    });
+
+    test('every message tells the user the session is still closed', () {
+      for (final m in [ResumeMessages.unreachable, ResumeMessages.generic]) {
+        expect(m, contains('still closed'));
+      }
+    });
+  });
+
+  group('TrackingModel local copy', () {
+    test('keeps why the watchdog closed the session', () {
+      final t = TrackingModel(
+        id: '2026-11-30_10:00:00',
+        date: '2026-11-30',
+        startTime: DateTime(2026, 11, 30, 10),
+        stopTime: DateTime(2026, 11, 30, 11),
+        autoClosedReason: 'no_location_data',
+      );
+      final back = TrackingModel.fromJson(t.toJson());
+      expect(back.autoClosedReason, 'no_location_data');
+      expect(back.wasAutoClosed, isTrue);
+    });
+
+    test('a session closed by the user is not auto-closed', () {
+      final t = TrackingModel(
+        id: '2026-11-30_10:00:00',
+        date: '2026-11-30',
+        startTime: DateTime(2026, 11, 30, 10),
+        stopTime: DateTime(2026, 11, 30, 11),
+      );
+      expect(TrackingModel.fromJson(t.toJson()).wasAutoClosed, isFalse);
     });
   });
 }
