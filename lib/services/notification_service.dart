@@ -8,6 +8,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/material.dart';
 import '../core/constants/app_constants.dart';
 import '../core/utils/failure_text.dart';
+import '../data/data_manager.dart';
+import '../data/repositories/firestore_repository.dart';
 import '../firebase_options.dart';
 import 'location_sync_service.dart';
 
@@ -81,6 +83,15 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     // replaces it rather than stacking.
     await _showWakeupNotice();
 
+    // The watchdog may have auto-closed the session while this push was in
+    // flight: resume it, so the user finds themselves still punched in.
+    final skipReason = await _whySkipRestart(userId, trackingId);
+    if (skipReason != null) {
+      print('[FCM] location_wakeup ignored — $skipReason');
+      await ack({'wakeupResult': 'skipped: $skipReason'});
+      return;
+    }
+
     // This handler is its own fresh engine, which never ran the app's
     // normal main(), so it always needs its own initialize()+start() —
     // safe to call even if the service was already alive (start() no-ops
@@ -111,6 +122,37 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   } catch (e, st) {
     print('[FCM] location_wakeup error: $e\n$st');
     await _ackFailure(userId, trackingId, failureText(e, st));
+  }
+}
+
+/// Null when tracking should restart for this wake-up; else why not.
+///  - open: restart
+///  - auto-closed by the watchdog and still the latest session: resume, restart
+///  - closed any other way, or a newer session exists: no
+/// Anything that cannot be confirmed also means no; the next ping tries again.
+Future<String?> _whySkipRestart(String userId, String trackingId) async {
+  try {
+    final repo = FirestoreRepository();
+    final tracking = await repo.getTrackingById(userId, trackingId);
+    if (tracking == null) return 'session not found';
+    if (tracking.isActive) return null;
+    if (tracking.autoClosedReason != kAutoClosedNoLocation) {
+      return 'session closed';
+    }
+
+    final latest = await repo.getLatestTracking(userId);
+    if (latest != null && latest.id != trackingId) {
+      return 'a newer session exists';
+    }
+
+    final resumed = await DataManager.resumeSessionOnServer(userId, trackingId,
+        onlyIfAutoClosed: true);
+    if (!resumed) return 'session closed';
+    print('[FCM] resumed auto-closed session $trackingId');
+    return null;
+  } catch (e) {
+    print('[FCM] could not confirm the session: $e');
+    return 'session could not be confirmed';
   }
 }
 

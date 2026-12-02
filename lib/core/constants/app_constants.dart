@@ -33,6 +33,10 @@ class AppConstants {
   static const String locationSizeLimitHitKey = 'location_size_limit_hit';
 
   // Cursor-box keys — owned by the background isolate (trackingCursorBox).
+
+  // autoPunchOutDisabled: read at punch-in, kept for the session. Not cleared
+  // with the cursor state.
+  static const String heartbeatDisabledKey = 'heartbeat_disabled';
   static const String currentBatchKey = 'current_batch';
 
   // Count of samples (movement or stationary) since the last confirmed sync.
@@ -61,6 +65,18 @@ class AppConstants {
   static const int locationSampleIntervalMinutes =
       int.fromEnvironment('LOCATION_SAMPLE_INTERVAL_MINUTE', defaultValue: 1);
   static const int locationSamplingSeconds = locationSampleIntervalMinutes * 60;
+
+  // Minutes between liveness heartbeats (the watchdog treats a session as stale
+  // after twice this).
+  static const int heartbeatIntervalMinutes =
+      int.fromEnvironment('HEARTBEAT_INTERVAL_MINUTE', defaultValue: 1);
+  static const int heartbeatIntervalSeconds = heartbeatIntervalMinutes * 60;
+
+  // Realtime Database instance for the heartbeat; override with --dart-define.
+  static const String rtdbUrl = String.fromEnvironment('RTDB_URL',
+      defaultValue:
+          'https://agoriya-app-default-rtdb.asia-southeast1.firebasedatabase.app');
+  static const String heartbeatPath = 'heartbeat';
 
   // Minutes of samples collected before a batch auto-syncs. 9, not 10: a sync
   // sends [previous batch's last point, the point held back last time, then

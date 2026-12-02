@@ -1,0 +1,17 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "heartbeat": {
+      // Key = user id (firestore.rules keeps key-unsafe characters out of
+      // names). Read only by the watchdog, through the admin SDK.
+      "$key": {
+        ".write": "auth != null && $key === auth.token.userId",
+        ".validate": "newData.hasChildren(['ts', 'trackingId'])",
+        "ts": { ".validate": "newData.val() === now" },
+        "trackingId": { ".validate": "newData.isString() && newData.val().length <= 64" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

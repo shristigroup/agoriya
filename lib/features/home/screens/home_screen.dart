@@ -29,7 +29,6 @@ import '../../../services/auto_punch_out_report.dart';
 import '../../../services/oem_settings_service.dart';
 import '../../../services/device_info_service.dart';
 import '../../../services/notification_service.dart';
-import '../../../core/utils/sync_progress.dart';
 
 class HomeScreen extends StatefulWidget {
   /// When set, this is a manager viewing a report's home screen
@@ -391,9 +390,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (Platform.isAndroid) {
       DateTime? lastAutoClosedAt;
       try {
-        final latest = await FirestoreRepository()
-            .getLatestTracking(user.id)
-            .timeout(const Duration(seconds: 4));
+        final latest = await FirestoreRepository().getLatestTracking(user.id);
         if (latest != null && latest.wasAutoClosed) {
           lastAutoClosedAt = latest.stopTime;
         }
@@ -428,16 +425,24 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _handlePunchIn(HomeLoaded state) async {
-    // Server-side minimum-build gate, before any permission prompt or selfie
-    // so an outdated app fails fast. Fails open if the check can't run.
+  /// Server-side minimum-build gate. Fails open if the check can't run.
+  /// Returns false (after showing the update dialog) when the app is too old.
+  Future<bool> _passesVersionGate() async {
     _showLoadingDialog('Checking app version...');
     final update = await AppVersionService.checkPunchInAllowed();
     if (mounted) _dismissLoadingDialog();
-    if (update != null) {
-      if (mounted) await AppVersionService.showUpdateRequiredDialog(context, update);
-      return;
-    }
+    if (update == null) return true;
+    if (mounted) await AppVersionService.showUpdateRequiredDialog(context, update);
+    return false;
+  }
+
+  Future<void> _resumeSession(HomeBloc bloc) async {
+    if (await _passesVersionGate()) bloc.add(ResumeSessionEvent());
+  }
+
+  Future<void> _handlePunchIn(HomeLoaded state) async {
+    // Before any permission prompt or selfie, so an outdated app fails fast.
+    if (!await _passesVersionGate()) return;
     // Refresh the user's device/permission snapshot as they start a session.
     final currentUser = LocalStorageService.getUser();
     if (currentUser != null) {
@@ -524,9 +529,32 @@ class _HomeScreenState extends State<HomeScreen>
         ],
       ),
     );
-    if (confirmed == true) {
+    if (confirmed == true && mounted) {
       context.read<HomeBloc>().add(PunchOutEvent());
+      _openPunchOutScreen();
     }
+  }
+
+  // Sync progress, then the day summary; it closes itself on a failed punch-out.
+  void _openPunchOutScreen({bool reload = true}) {
+    final bloc = context.read<HomeBloc>();
+    Navigator.of(context)
+        .push<bool>(
+      PageRouteBuilder(
+        pageBuilder: (_, __, ___) => BlocProvider.value(
+          value: bloc,
+          child: const PunchOutSummaryScreen(),
+        ),
+        transitionDuration: const Duration(milliseconds: 400),
+        transitionsBuilder: (_, anim, __, child) =>
+            FadeTransition(opacity: anim, child: child),
+      ),
+    )
+        .then((done) {
+      if (done == true && reload && mounted) {
+        bloc.add(HomeInitEvent(_targetUserId));
+      }
+    });
   }
 
   void _showLoadingDialog(String message) {
@@ -582,6 +610,7 @@ class _HomeScreenState extends State<HomeScreen>
       // with its progress screen, then the server write). Signing out follows
       // once it succeeds; if it fails the user stays signed in to retry.
       context.read<HomeBloc>().add(PunchOutEvent(thenLogout: true));
+      _openPunchOutScreen(reload: false);
       return;
     }
     if (mounted) context.read<AuthBloc>().add(LogoutEvent());
@@ -667,7 +696,7 @@ class _HomeScreenState extends State<HomeScreen>
           ElevatedButton(
             onPressed: () {
               Navigator.pop(dialogContext);
-              bloc.add(ResumeSessionEvent());
+              _resumeSession(bloc);
             },
             child: const Text('Resume session'),
           ),
@@ -716,7 +745,7 @@ class _HomeScreenState extends State<HomeScreen>
                       'Punched out at ${AppUtils.formatTime(punchOutTime)}',
                   onTap: () {
                     Navigator.pop(context);
-                    context.read<HomeBloc>().add(ResumeSessionEvent());
+                    _resumeSession(context.read<HomeBloc>());
                   },
                 ),
                 const SizedBox(height: 12),
@@ -825,23 +854,7 @@ class _HomeScreenState extends State<HomeScreen>
         } else if (state is PunchOutSuccess) {
           if (state.thenLogout) {
             context.read<AuthBloc>().add(LogoutEvent());
-            return;
           }
-          final tracking = state.tracking;
-          final totalTime = state.totalTime;
-          Navigator.of(context).push(
-            PageRouteBuilder(
-              pageBuilder: (_, __, ___) => PunchOutSummaryScreen(
-                attendance: tracking,
-                totalTime: totalTime,
-              ),
-              transitionDuration: const Duration(milliseconds: 400),
-              transitionsBuilder: (_, anim, __, child) =>
-                  FadeTransition(opacity: anim, child: child),
-            ),
-          ).then((_) {
-            context.read<HomeBloc>().add(HomeInitEvent(_targetUserId));
-          });
         } else if (state is HomeError) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -873,9 +886,7 @@ class _HomeScreenState extends State<HomeScreen>
         final isPunchingOut = loaded?.isPunchingOut ?? false;
         final tracking = loaded?.tracking;
 
-        return Stack(
-          children: [
-            Scaffold(
+        return Scaffold(
           appBar: AppBar(
             backgroundColor: AppTheme.primary,
             elevation: 0,
@@ -1010,63 +1021,8 @@ class _HomeScreenState extends State<HomeScreen>
               ? null
               : _buildFAB(context, loaded, isPunchedIn, isPunchedOut, isPunchingOut),
           floatingActionButtonLocation: FloatingActionButtonLocation.startFloat,
-        ),
-            // Full-screen punch-out overlay: every pending location is synced
-            // before the session is closed, and the user can follow it.
-            if (isPunchingOut && loaded != null) _buildPunchOutOverlay(loaded),
-          ],
         );
       },
-    );
-  }
-
-  Widget _buildPunchOutOverlay(HomeLoaded loaded) {
-    final total = loaded.punchOutTotal;
-    final done = loaded.punchOutSynced;
-    final started = loaded.punchOutStartedAt;
-    final syncing = total > 0;
-    return Container(
-      color: Colors.black.withOpacity(0.75),
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            syncing ? 'Location syncing' : 'Punching out...',
-            style: AppTheme.sora(18, weight: FontWeight.w600, color: Colors.white),
-          ),
-          const SizedBox(height: 20),
-          LinearProgressIndicator(
-            value: syncing ? done / total : null,
-            backgroundColor: Colors.white24,
-            color: Colors.white,
-            minHeight: 6,
-          ),
-          const SizedBox(height: 16),
-          if (syncing) ...[
-            Text(
-              '$done of $total points synced',
-              style: AppTheme.sora(14, color: Colors.white),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              syncTimeLeftLabel(
-                done: done,
-                total: total,
-                elapsed: DateTime.now().difference(started ?? DateTime.now()),
-              ),
-              style: AppTheme.sora(13, color: Colors.white70),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Please wait for the sync to complete for punch out to complete.',
-              textAlign: TextAlign.center,
-              style: AppTheme.sora(13, color: Colors.white70),
-            ),
-          ],
-        ],
-      ),
     );
   }
 

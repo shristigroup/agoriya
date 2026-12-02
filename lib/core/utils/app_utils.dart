@@ -44,6 +44,16 @@ class AppUtils {
     return '$safeName-$safeLoc-$datePart-$timePart';
   }
 
+  /// Characters a Realtime Database key cannot hold. The user id is the
+  /// heartbeat's key, so names may not contain them (firestore.rules too).
+  static final RegExp keyUnsafeChars = RegExp(r'[.#$\[\]/]');
+
+  static String? validateName(String? v) {
+    if (v == null || v.trim().isEmpty) return 'Required';
+    if (keyUnsafeChars.hasMatch(v)) return r'Can not contain . # $ [ ] /';
+    return null;
+  }
+
   static String userDocId(String firstName, String lastName, String phone) {
     return '${firstName.toLowerCase()}-${lastName.toLowerCase()}-$phone';
   }
