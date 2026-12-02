@@ -1,5 +1,8 @@
 const { onDocumentWritten, onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
+const {
+  onHeartbeatCreated, punchOutMessage, resumeMessage, isAutoResume,
+} = require("./autoResume");
 const { classifyAutoClose, isDeadTokenError } = require("./autoClose");
 const { HEARTBEAT_PATH, heartbeatAtMs } = require("./heartbeat");
 const admin = require("firebase-admin");
@@ -22,13 +25,17 @@ const WATCHDOG_PING_COUNT_THRESHOLD = Number(process.env.WATCHDOG_PING_COUNT_THR
 // (Android notification tag / iOS apns-collapse-id replace the earlier one).
 // Hashed because apns-collapse-id allows at most 64 bytes.
 const TEAM_EVENT_TYPES = new Set(["punch_in", "resume", "punch_out", "check_in", "check_out"]);
+// The user's own "punched out automatically" and "tracking restored" share a
+// tag too, so the second replaces the first in the tray.
+const AUTO_CLOSE_TYPES = new Set(["auto_punch_out", "auto_resume"]);
+const AUTO_CLOSE_COLLAPSE_ID = "auto_punch_out";
 
 async function sendNotification(token, title, body, data = {}) {
   if (!token) return;
   try {
     const collapseId = TEAM_EVENT_TYPES.has(data.type) && data.targetUserId
       ? require("crypto").createHash("sha1").update(data.targetUserId).digest("hex")
-      : null;
+      : AUTO_CLOSE_TYPES.has(data.type) ? AUTO_CLOSE_COLLAPSE_ID : null;
     await messaging.send({
       token,
       notification: { title, body },
@@ -126,10 +133,13 @@ exports.onTrackingWrite = onDocumentWritten(
 
     // ── stopTime removed = resume session ─────────────────────────────────
     if (hadStopTime && !hasStopTime) {
+      const { title, body } = resumeMessage({
+        userName, autoResumed: isAutoResume(before, after),
+      });
       await sendNotification(
         managerToken,
-        `${userName} resumed session`,
-        "Session resumed",
+        title,
+        body,
         {
           type: "resume",
           targetUserId: userId,
@@ -145,10 +155,13 @@ exports.onTrackingWrite = onDocumentWritten(
       const durationText = punchInTime
         ? formatDuration(after.stopTime.toDate() - punchInTime) : "";
 
+      const { title, body } = punchOutMessage({
+        userName, autoClosed: !!after.autoClosedReason, durationText,
+      });
       await sendNotification(
         managerToken,
-        `${userName} punched out`,
-        durationText ? `Total time: ${durationText}` : "Has ended their work day.",
+        title,
+        body,
         {
           type: "punch_out",
           targetUserId: userId,
@@ -292,6 +305,8 @@ async function staleOpenSessions(rtdbHeartbeats, now) {
   }));
   return stale;
 }
+
+exports.onHeartbeatCreated = onHeartbeatCreated({ sendNotification });
 
 exports.locationTrackingWatchdog = onSchedule(
   { schedule: `every ${WATCHDOG_SCHEDULE_MINUTES} minutes`, region: "asia-south1" },
