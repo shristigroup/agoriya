@@ -1,6 +1,7 @@
 const { onDocumentWritten, onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { onHeartbeatCreated } = require("./autoResume");
+const { punchOutMessage, resumeMessage, isAutoResume } = require("./managerMessages");
 const { classifyAutoClose, isDeadTokenError } = require("./autoClose");
 const { HEARTBEAT_PATH, heartbeatAtMs } = require("./heartbeat");
 const admin = require("firebase-admin");
@@ -131,10 +132,13 @@ exports.onTrackingWrite = onDocumentWritten(
 
     // ── stopTime removed = resume session ─────────────────────────────────
     if (hadStopTime && !hasStopTime) {
+      const { title, body } = resumeMessage({
+        userName, autoResumed: isAutoResume(before, after),
+      });
       await sendNotification(
         managerToken,
-        `${userName} resumed session`,
-        "Session resumed",
+        title,
+        body,
         {
           type: "resume",
           targetUserId: userId,
@@ -150,10 +154,13 @@ exports.onTrackingWrite = onDocumentWritten(
       const durationText = punchInTime
         ? formatDuration(after.stopTime.toDate() - punchInTime) : "";
 
+      const { title, body } = punchOutMessage({
+        userName, autoClosed: !!after.autoClosedReason, durationText,
+      });
       await sendNotification(
         managerToken,
-        `${userName} punched out`,
-        durationText ? `Total time: ${durationText}` : "Has ended their work day.",
+        title,
+        body,
         {
           type: "punch_out",
           targetUserId: userId,
