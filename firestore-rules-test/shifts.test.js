@@ -174,3 +174,33 @@ test("a member cannot move people between shifts, and a failed batch changes not
   const s1 = (await getDoc(doc(as("owner"), "Codes/ORG1/Shifts/s1"))).data();
   assert.deepStrictEqual(s1.userIds, ["member"]);
 });
+
+// ─── Chat storage (what is saved of the assistant chats) ─────────────────────
+
+const message = (kind = "user") => ({ at: new Date(), kind, data: { text: "hi" }, expireAt: new Date(Date.now() + 90 * 864e5) });
+const msgDoc = (userId, id = "m1") => doc(as(userId), `AssistantLog/${userId}/Dates/${utcDay()}/Messages/${id}`);
+
+test("chats are saved only while chat_storage is verbose (the default), and never readable from the app", async () => {
+  await assertSucceeds(setDoc(msgDoc("owner"), message()));          // no field: verbose
+  await assertFails(getDoc(msgDoc("owner")));
+  await assertFails(deleteDoc(msgDoc("owner")));
+  for (const level of ["error", "none"]) {
+    await env.withSecurityRulesDisabled(async (ctx) => updateDoc(doc(ctx.firestore(), "Users/owner"), { chat_storage: level }));
+    await assertFails(setDoc(msgDoc("owner", "m2"), message()));
+  }
+  await assertFails(setDoc(doc(as("member"), `AssistantLog/owner/Dates/${utcDay()}/Messages/m3`), message())); // someone else's log
+});
+
+test("only the user changes their chat_storage, to a known value; a manager cannot", async () => {
+  await assertSucceeds(updateDoc(doc(as("member"), "Users/member"), { chat_storage: "none" }));
+  await assertFails(updateDoc(doc(as("member"), "Users/member"), { chat_storage: "everything" }));
+  await assertFails(updateDoc(doc(as("owner"), "Users/member"), { chat_storage: "verbose" })); // owner is in member's chain
+  await assertSucceeds(updateDoc(doc(as("owner"), "Users/member"), { firstName: "Mem" }));      // other edits still work
+});
+
+test("with chat_storage none, declined and failed requests are not logged either, but credits still count", async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => updateDoc(doc(ctx.firestore(), "Users/owner"), { chat_storage: "none" }));
+  await assertFails(setDoc(usage("owner"), { credits: 0, entries: [{ kind: "declined" }] }));
+  await assertSucceeds(setDoc(usage("owner"), { credits: 1, entries: [] }));
+  await assertSucceeds(updateDoc(usage("owner"), { credits: 2 }));
+});

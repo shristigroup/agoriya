@@ -820,6 +820,21 @@ exports.deleteMyAccount = onRequest(
 
       await db.recursiveDelete(db.collection("Users").doc(targetId));
 
+      // Their saved assistant chats and credit counts, and their place on a shift.
+      // Best effort: the account itself is already gone.
+      try {
+        await db.recursiveDelete(db.collection("AssistantLog").doc(targetId));
+        if (target.code) {
+          const onShift = await db.collection(`Codes/${target.code}/Shifts`)
+            .where("userIds", "array-contains", targetId).get();
+          for (const s of onShift.docs) {
+            await s.ref.update({ userIds: admin.firestore.FieldValue.arrayRemove(targetId) });
+          }
+        }
+      } catch (err) {
+        console.error(`[deleteMyAccount] assistant / shift cleanup failed for ${targetId}:`, err.message);
+      }
+
       // Best-effort — Firestore data and the auth account are what matter
       // most, and are already handled by this point.
       try {

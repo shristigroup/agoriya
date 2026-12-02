@@ -7,7 +7,9 @@ import 'package:agoriya/features/assistant/assistant_registry.dart';
 import 'package:agoriya/features/assistant/assistant_texts.dart';
 import 'package:agoriya/features/assistant/place_search.dart';
 import 'package:agoriya/features/assistant/resources/attendance_resource.dart';
+import 'package:agoriya/features/assistant/chat_storage.dart';
 import 'package:agoriya/features/assistant/resources/member_resource.dart';
+import 'package:agoriya/features/assistant/resources/privacy_resource.dart';
 import 'package:agoriya/features/assistant/resources/shift_resource.dart';
 
 /// The real seed files (lib/features/assistant/resources/seed_data), as pushed to Firestore.
@@ -26,10 +28,20 @@ AssistantTexts repoTexts() {
   return AssistantTexts.fromMaps(readJson('$dir/assistant.json'), docs)!;
 }
 
-List<ResourceDef> resourcesFor(FakeData d) => [
+class FakeStorage implements ChatStorageSettings {
+  ChatStorage level = ChatStorage.verbose;
+  @override
+  Future<ChatStorage> read() async => level;
+  @override
+  Future<void> write(ChatStorage l) async => level = l;
+}
+
+List<ResourceDef> resourcesFor(FakeData d, {FakeStorage? storage, void Function(ChatStorage)? onChanged}) => [
       shiftResource(d, ownerTimezone: 'Asia/Kolkata'),
       memberResource(d, ownerId: 'owner'),
       attendanceResource(d),
+      privacyResource(storage ?? FakeStorage(),
+          current: () => (storage ?? FakeStorage()).level, onChanged: onChanged ?? (_) {}),
     ];
 
 Future<ActionOutcome> run(List<AssistantAction> a, String name, Map<String, dynamic> args) =>
@@ -129,5 +141,22 @@ void main() {
     expect(parsed[0].name, 'Reliance Mall');
     expect(parsed[0].lat, 21.25);
     expect(parsed[1].name, 'Some Road');
+  });
+
+  test('the user can change their own chat storage: it proposes, then writes and tells the chat', () async {
+    final storage = FakeStorage();
+    ChatStorage? told;
+    final privacy = resourcesFor(data, storage: storage, onChanged: (l) => told = l)
+        .firstWhere((r) => r.name == 'privacy');
+    Future<ActionOutcome> run(Map<String, dynamic> a) =>
+        privacy.actions.firstWhere((x) => x.name == 'set_chat_storage').run(a);
+
+    expect((await run({'level': 'everything'})).error, contains('verbose, error or none'));
+    expect((await run({'level': 'verbose'})).data!['note'], contains('already'));
+    final out = await run({'level': 'none'});
+    expect(storage.level, ChatStorage.verbose); // nothing yet
+    await out.proposal!.apply();
+    expect(storage.level, ChatStorage.none);
+    expect(told, ChatStorage.none);
   });
 }

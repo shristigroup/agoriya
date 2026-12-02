@@ -1,0 +1,14 @@
+{
+  "explanation": "Chat storage is a setting on the owner's own account that controls what is saved of their conversations with this assistant, so the TrackFolks team can look into problems.\nverbose (the default): every message, the assistant's replies, the actions it ran and their results are saved, and expire after 90 days. error: only requests that failed or that the assistant could not handle are saved. none: nothing from the conversation is saved.\nThe count of credits used is always kept. Saved chats can be read only by the TrackFolks admin, not by managers or other members. The owner can change the setting here at any time; it applies from then on and does not delete chats already saved (they expire on their own after 90 days, and are deleted if the account is deleted).",
+  "actions": {
+    "get_chat_storage": {
+      "description": "Say what the owner's current chat storage setting is (verbose, error or none). Use it when the owner asks whether their chats are saved."
+    },
+    "set_chat_storage": {
+      "description": "Propose changing the owner's chat storage setting. Use it when the owner asks to stop their chats being saved, to save less, or to turn saving back on.",
+      "params": {
+        "level": "verbose, error or none."
+      }
+    }
+  }
+}

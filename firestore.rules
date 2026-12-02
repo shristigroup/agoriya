@@ -72,6 +72,13 @@ service cloud.firestore {
         + '-' + (t.day() < 10 ? '0' : '') + string(t.day());
     }
 
+    // What the user lets be saved of their assistant chats: verbose (the default
+    // when the field is missing), error or none. Only the user changes it.
+    function chatStorage(userId) {
+      return get(/databases/$(database)/documents/Users/$(userId)).data
+        .get('chat_storage', 'verbose');
+    }
+
     // The daily AI credit limit, editable in Config/assistant without a deploy.
     function assistantLimit() {
       return get(/databases/$(database)/documents/Config/assistant).data.get('dailyCredits', 100);
@@ -112,7 +119,8 @@ service cloud.firestore {
         request.resource.data.credits is int &&
         request.resource.data.credits >= 0 && request.resource.data.credits <= 1 &&
         request.resource.data.credits <= assistantLimit() &&
-        request.resource.data.entries is list && request.resource.data.entries.size() <= 1;
+        request.resource.data.entries is list && request.resource.data.entries.size() <= 1 &&
+        (request.resource.data.entries.size() == 0 || chatStorage(userId) != 'none');
       allow update: if isSignedIn() && request.auth.token.userId == userId &&
         date == utcDate() &&
         request.resource.data.keys().hasOnly(['credits', 'entries']) &&
@@ -121,7 +129,20 @@ service cloud.firestore {
         request.resource.data.credits <= assistantLimit() &&
         request.resource.data.entries.size() >= resource.data.entries.size() &&
         request.resource.data.entries.size() <= resource.data.entries.size() + 1 &&
-        request.resource.data.entries.size() <= 200;
+        request.resource.data.entries.size() <= 200 &&
+        (request.resource.data.entries.size() == resource.data.entries.size() ||
+          chatStorage(userId) != 'none');
+
+      // The full conversation, one doc per event, saved only while chat_storage is
+      // verbose. Written by the app; never readable, changeable or deletable from
+      // it (only the admin reads these). Each expires (expireAt, a Firestore TTL).
+      match /Messages/{eventId} {
+        allow create: if isSignedIn() && request.auth.token.userId == userId &&
+          date == utcDate() &&
+          chatStorage(userId) == 'verbose' &&
+          request.resource.data.keys().hasOnly(['at', 'kind', 'data', 'expireAt']) &&
+          request.resource.data.kind is string && request.resource.data.kind.size() <= 40;
+      }
     }
 
     // ─── Users ───────────────────────────────────────────────────────────────
@@ -137,7 +158,11 @@ service cloud.firestore {
       allow update: if isSignedIn() && (
         request.auth.token.userId == userId ||
         request.auth.token.userId in resource.data.get('managers', [])
-      ) && nameIsKeySafe(request.resource.data);
+      ) && nameIsKeySafe(request.resource.data) &&
+        // a manager cannot change someone's chat storage; the user can, to a known value
+        (request.resource.data.get('chat_storage', null) == resource.data.get('chat_storage', null) ||
+          (request.auth.token.userId == userId &&
+            request.resource.data.chat_storage in ['verbose', 'error', 'none']));
 
       match /Tracking/{trackingId} {
         allow read, delete: if canAccessUser(userId);

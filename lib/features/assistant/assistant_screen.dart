@@ -7,6 +7,9 @@ import 'assistant_config.dart';
 import 'assistant_controller.dart';
 import 'assistant_registry.dart';
 import 'assistant_texts.dart';
+import 'chat_log.dart';
+import 'chat_storage.dart';
+import 'resources/privacy_resource.dart';
 import 'resources/attendance_resource.dart';
 import 'resources/member_resource.dart';
 import 'resources/shift_resource.dart';
@@ -59,14 +62,25 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
     final zone = await DeviceTimezone.get() ?? 'UTC';
     final data = FirestoreAssistantData(user);
+    final storage = FirestoreChatStorageSettings(user.id);
+    var level = await storage.read();
+    late final AssistantController controller;
     final built = buildAssistant([
       shiftResource(data, ownerTimezone: zone),
       memberResource(data, ownerId: user.id),
       attendanceResource(data),
+      privacyResource(storage,
+          current: () => level,
+          onChanged: (l) {
+            level = l;
+            controller.setChatStorage(l);
+          }),
     ], texts);
-    final controller = AssistantController(
+    controller = AssistantController(
       llm: FirebaseAiClient(),
       credits: FirestoreCreditStore(user.id),
+      chatLog: FirestoreChatLog(user.id),
+      chatStorage: level,
       config: config,
       ownerTimezone: zone,
       actions: built.actions,

@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:agoriya/features/assistant/assistant_config.dart';
 import 'package:agoriya/features/assistant/assistant_controller.dart';
 import 'package:agoriya/features/assistant/assistant_models.dart';
+import 'package:agoriya/features/assistant/chat_log.dart';
+import 'package:agoriya/features/assistant/chat_storage.dart';
 import 'package:agoriya/features/assistant/credit_store.dart';
 import 'package:agoriya/features/assistant/llm_client.dart';
 
@@ -34,6 +36,16 @@ Future<Turn> say(String t) async => Turn.model(text: t);
 Future<Turn> call(String name, [Map<String, dynamic> args = const {}]) async =>
     Turn.model(calls: [ToolCall(name, args)]);
 
+class FakeChatLog implements ChatLog {
+  final List<String> kinds = [];
+  final List<Map<String, dynamic>> events = [];
+  @override
+  Future<void> event(String kind, Map<String, dynamic> data) async {
+    kinds.add(kind);
+    events.add({'kind': kind, ...data});
+  }
+}
+
 class FakeCredits implements CreditStore {
   int used;
   final List<Map<String, dynamic>> entries = [];
@@ -57,6 +69,8 @@ AssistantController make(
   AssistantConfig config = const AssistantConfig(),
   List<AssistantAction> actions = const [],
   DateTime Function()? now,
+  FakeChatLog? chatLog,
+  ChatStorage chatStorage = ChatStorage.verbose,
 }) =>
     AssistantController(
       llm: llm,
@@ -66,6 +80,8 @@ AssistantController make(
       systemPrompt: 'SYSTEM',
       openingMessage: 'Hello from the assistant',
       cannotHelp: _cannotHelp,
+      chatLog: chatLog ?? FakeChatLog(),
+      chatStorage: chatStorage,
       now: now,
     );
 
@@ -316,6 +332,7 @@ void main() {
       systemPrompt: 'BASE RULES + RESOURCES',
       openingMessage: 'hi',
       cannotHelp: _cannotHelp,
+      chatLog: FakeChatLog(),
       ownerTimezone: 'Asia/Kolkata',
       now: () => DateTime.utc(2026, 11, 28, 10, 0),
     );
@@ -329,5 +346,53 @@ void main() {
     expect(users.last.text, startsWith('second'));
     expect(users.last.text, contains("Owner's timezone: Asia/Kolkata"));
     expect(users.last.text, contains('Now: 2026-11-28'));
+  });
+
+  test('chat storage: verbose saves the whole conversation, error only failures, none nothing', () async {
+    Future<(FakeChatLog, FakeCredits)> chat(ChatStorage level, Future<Turn> Function(List<Turn>) second) async {
+      final log = FakeChatLog();
+      final credits = FakeCredits();
+      final llm = FakeLlm([(_) => call('read', {'x': 1}), second]);
+      final c = make(llm,
+          credits: credits, chatLog: log, chatStorage: level,
+          actions: [readAction('read', {'secret': 'raw data'})]);
+      await c.init();
+      await c.send('show me');
+      return (log, credits);
+    }
+
+    // verbose: the owner's message, the action, its raw result, the reply
+    final (v, _) = await chat(ChatStorage.verbose, (_) => say('here you go'));
+    expect(v.kinds, ['user', 'tool_call', 'tool_result', 'assistant']);
+    expect(v.events[2]['result'], {'secret': 'raw data'});
+
+    // error: nothing of a normal chat; a failed request is still logged (in the daily doc)
+    final (e, ec) = await chat(ChatStorage.error, (_) async => throw Exception('503'));
+    expect(e.kinds, isEmpty);
+    expect(ec.entries.single['kind'], 'error');
+
+    // none: nothing at all, not even the failure
+    final (n, nc) = await chat(ChatStorage.none, (_) async => throw Exception('503'));
+    expect(n.kinds, isEmpty);
+    expect(nc.entries, isEmpty);
+  });
+
+  test('the opening message shows the chat storage level, and a change is noted in the chat', () async {
+    final c = AssistantController(
+      llm: FakeLlm([(_) => say('x')]),
+      credits: FakeCredits(),
+      config: const AssistantConfig(),
+      actions: const [],
+      systemPrompt: 's',
+      openingMessage: 'Chat storage is {chat_storage}.',
+      cannotHelp: _cannotHelp,
+      chatLog: FakeChatLog(),
+      chatStorage: ChatStorage.error,
+    );
+    await c.init();
+    expect(c.messages.first.text, 'Chat storage is error.');
+    c.setChatStorage(ChatStorage.none);
+    expect(c.chatStorage, ChatStorage.none);
+    expect(c.messages.last.text, 'Chat storage is now none.');
   });
 }

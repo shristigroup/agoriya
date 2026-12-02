@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'assistant_config.dart';
+import 'chat_log.dart';
+import 'chat_storage.dart';
 import 'assistant_models.dart';
 import 'credit_store.dart';
 import 'utc_date.dart';
@@ -18,6 +20,8 @@ class AssistantController extends ChangeNotifier {
     required this.systemPrompt,
     required this.openingMessage,
     required this.cannotHelp,
+    required this.chatLog,
+    this.chatStorage = ChatStorage.verbose,
     this.ownerTimezone = 'UTC',
     DateTime Function()? now,
   })  : _actions = {for (final a in actions) a.name: a},
@@ -38,6 +42,11 @@ class AssistantController extends ChangeNotifier {
   final String openingMessage;
   final ToolSpec cannotHelp;
 
+  /// Where verbose chats are saved, and what the user lets be saved. The opening
+  /// message can show the level with the token {chat_storage}.
+  final ChatLog chatLog;
+  ChatStorage chatStorage;
+
   final LlmClient llm;
   final CreditStore credits;
   final AssistantConfig config;
@@ -53,10 +62,27 @@ class AssistantController extends ChangeNotifier {
   int _usedThisPrompt = 0;
   final List<String> _toolsThisPrompt = [];
 
+  String _opening() => openingMessage.replaceAll('{chat_storage}', chatStorage.name);
+
+  /// Called when the user changes their chat storage setting.
+  void setChatStorage(ChatStorage level) {
+    chatStorage = level;
+    messages.add(ChatMessage(ChatRole.note, 'Chat storage is now ${level.name}.'));
+    notifyListeners();
+  }
+
+  /// Saves an event of the conversation, only while chat storage is verbose.
+  void _event(String kind, Map<String, dynamic> data) {
+    if (chatStorage == ChatStorage.verbose) {
+      // ignore: unawaited_futures
+      chatLog.event(kind, data);
+    }
+  }
+
   Future<void> init() async {
     messages
       ..clear()
-      ..add(ChatMessage(ChatRole.assistant, openingMessage));
+      ..add(ChatMessage(ChatRole.assistant, _opening()));
     await _refreshCredits();
     notifyListeners();
   }
@@ -78,6 +104,7 @@ class AssistantController extends ChangeNotifier {
     await _resetIfNewDay();
     messages.add(ChatMessage(ChatRole.user, text));
     _history.add(Turn.user(text));
+    _event('user', {'text': text});
     busy = true;
     _stopped = false;
     _usedThisPrompt = 0;
@@ -100,6 +127,7 @@ class AssistantController extends ChangeNotifier {
   }
 
   void _say(String text) {
+    _event('assistant', {'text': text});
     messages.add(ChatMessage(ChatRole.assistant, text));
     notifyListeners();
   }
@@ -110,14 +138,16 @@ class AssistantController extends ChangeNotifier {
     if (_history.length > keep) _history.removeRange(keep, _history.length);
   }
 
-  Future<void> _logUnhandled(String kind, String userText, [String? reason]) =>
-      credits.log({
+  Future<void> _logUnhandled(String kind, String userText, [String? reason]) async {
+    if (chatStorage == ChatStorage.none) return;
+    await credits.log({
         'at': _now().toUtc().toIso8601String(),
         'kind': kind,
         'text': userText.length > 100 ? userText.substring(0, 100) : userText,
         if (reason != null) 'reason': reason.length > 100 ? reason.substring(0, 100) : reason,
         if (_toolsThisPrompt.isNotEmpty) 'tools': List<String>.from(_toolsThisPrompt),
       });
+  }
 
   Future<void> _run(String userText, int afterUser) async {
     final deadline = _now().add(Duration(seconds: config.promptTimeoutSeconds));
@@ -212,7 +242,9 @@ class AssistantController extends ChangeNotifier {
           return;
         }
         _toolsThisPrompt.add(call.name);
+        _event('tool_call', {'name': call.name, 'args': call.args});
         final result = await _execute(call, userText);
+        _event('tool_result', {'name': call.name, 'result': result});
         _history.add(Turn.tool(call.name, result));
       }
     }
@@ -237,6 +269,7 @@ class AssistantController extends ChangeNotifier {
     if (outcome.error != null) return {'error': outcome.error};
     final proposal = outcome.proposal;
     if (proposal != null) {
+      _event('proposal', {'title': proposal.title, 'lines': proposal.lines});
       messages.add(ChatMessage(ChatRole.assistant, '', proposal: proposal));
       notifyListeners();
       return {
@@ -261,10 +294,12 @@ class AssistantController extends ChangeNotifier {
     try {
       p.result = await p.apply();
       p.state = ProposalState.done;
+      _event('confirmed', {'title': p.title, 'result': p.result});
       _history.add(Turn.user('[The owner confirmed: ${p.title}. Result: ${p.result}]'));
     } catch (e) {
       p.result = e.toString().split('\n').first;
       p.state = ProposalState.failed;
+      _event('confirm_failed', {'title': p.title, 'error': p.result});
       _history.add(Turn.user('[Confirming "${p.title}" failed: ${p.result}]'));
     }
     notifyListeners();
@@ -273,6 +308,7 @@ class AssistantController extends ChangeNotifier {
   void cancelProposal(Proposal p) {
     if (p.state != ProposalState.pending) return;
     p.state = ProposalState.cancelled;
+    _event('cancelled', {'title': p.title});
     _history.add(Turn.user('[The owner cancelled: ${p.title}]'));
     notifyListeners();
   }
@@ -295,7 +331,7 @@ class AssistantController extends ChangeNotifier {
     messages
       ..clear()
       ..add(const ChatMessage(ChatRole.note, 'New day, starting a fresh chat.'))
-      ..add(ChatMessage(ChatRole.assistant, openingMessage));
+      ..add(ChatMessage(ChatRole.assistant, _opening()));
     await _refreshCredits();
   }
 
