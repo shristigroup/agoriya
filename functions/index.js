@@ -1,7 +1,6 @@
 const { onDocumentWritten, onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
-const { onValueCreated } = require("firebase-functions/v2/database");
-const { canAutoResume } = require("./autoResume");
+const { onHeartbeatCreated } = require("./autoResume");
 const { classifyAutoClose, isDeadTokenError } = require("./autoClose");
 const { HEARTBEAT_PATH, heartbeatAtMs } = require("./heartbeat");
 const admin = require("firebase-admin");
@@ -299,52 +298,7 @@ async function staleOpenSessions(rtdbHeartbeats, now) {
   return stale;
 }
 
-// A heartbeat entry appears at punch-in/resume (the server seeds it) and when a
-// phone that is still tracking writes it again after the watchdog closed its
-// session (the close purges the entry). In the second case the phone was only
-// out of signal for a while: reopen the session (see autoResume.js).
-exports.onHeartbeatCreated = onValueCreated(
-  { ref: `/${HEARTBEAT_PATH}/{userId}`, region: "asia-southeast1" },
-  async (event) => {
-    const { userId } = event.params;
-    const entry = event.data.val();
-    if (!entry || !entry.trackingId) return;
-
-    const sessions = db.collection("Users").doc(userId).collection("Tracking");
-    const ref = sessions.doc(entry.trackingId);
-    const resumed = await db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists) return false;
-      const newer = await tx.get(
-        sessions.where(admin.firestore.FieldPath.documentId(), ">", ref.id).limit(1));
-      if (!canAutoResume({
-        tracking: snap.data(),
-        trackingId: ref.id,
-        entryTrackingId: entry.trackingId,
-        newerSessionExists: !newer.empty,
-        now: Date.now(),
-      })) return false;
-      tx.update(ref, {
-        stopTime: admin.firestore.FieldValue.delete(),
-        isPunchedIn: true,
-        autoClosedReason: admin.firestore.FieldValue.delete(),
-        autoClosedDetail: admin.firestore.FieldValue.delete(),
-        autoResumedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-      return true;
-    });
-    if (!resumed) return;
-
-    console.log(`[onHeartbeatCreated] auto-resumed ${userId} (${ref.id})`);
-    const userSnap = await db.collection("Users").doc(userId).get();
-    await sendNotification(
-      userSnap.exists ? userSnap.data().fcmToken : null,
-      "Tracking restored",
-      "Your phone is sending location again, so your session is back on.",
-      { type: "auto_resume", trackingId: ref.id }
-    );
-  }
-);
+exports.onHeartbeatCreated = onHeartbeatCreated({ sendNotification });
 
 exports.locationTrackingWatchdog = onSchedule(
   { schedule: `every ${WATCHDOG_SCHEDULE_MINUTES} minutes`, region: "asia-south1" },
