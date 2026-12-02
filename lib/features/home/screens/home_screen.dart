@@ -413,16 +413,24 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _handlePunchIn(HomeLoaded state) async {
-    // Server-side minimum-build gate, before any permission prompt or selfie
-    // so an outdated app fails fast. Fails open if the check can't run.
+  /// Server-side minimum-build gate. Fails open if the check can't run.
+  /// Returns false (after showing the update dialog) when the app is too old.
+  Future<bool> _passesVersionGate() async {
     _showLoadingDialog('Checking app version...');
     final update = await AppVersionService.checkPunchInAllowed();
     if (mounted) _dismissLoadingDialog();
-    if (update != null) {
-      if (mounted) await AppVersionService.showUpdateRequiredDialog(context, update);
-      return;
-    }
+    if (update == null) return true;
+    if (mounted) await AppVersionService.showUpdateRequiredDialog(context, update);
+    return false;
+  }
+
+  Future<void> _resumeSession(HomeBloc bloc) async {
+    if (await _passesVersionGate()) bloc.add(ResumeSessionEvent());
+  }
+
+  Future<void> _handlePunchIn(HomeLoaded state) async {
+    // Before any permission prompt or selfie, so an outdated app fails fast.
+    if (!await _passesVersionGate()) return;
     // Refresh the user's device/permission snapshot as they start a session.
     final currentUser = LocalStorageService.getUser();
     if (currentUser != null) {
@@ -676,7 +684,7 @@ class _HomeScreenState extends State<HomeScreen>
           ElevatedButton(
             onPressed: () {
               Navigator.pop(dialogContext);
-              bloc.add(ResumeSessionEvent());
+              _resumeSession(bloc);
             },
             child: const Text('Resume session'),
           ),
@@ -725,7 +733,7 @@ class _HomeScreenState extends State<HomeScreen>
                       'Punched out at ${AppUtils.formatTime(punchOutTime)}',
                   onTap: () {
                     Navigator.pop(context);
-                    context.read<HomeBloc>().add(ResumeSessionEvent());
+                    _resumeSession(context.read<HomeBloc>());
                   },
                 ),
                 const SizedBox(height: 12),

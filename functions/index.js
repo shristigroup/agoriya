@@ -87,23 +87,23 @@ exports.onTrackingWrite = onDocumentWritten(
     const isPunchOut = !hadStopTime && hasStopTime;
     if (!isPunchIn && !isResume && !isPunchOut) return;
 
-    // TODO(after-migration): purge the heartbeat on punch-out (see above the watchdog).
-    // if (isPunchOut) {
-    //   await admin.database().ref(`${HEARTBEAT_PATH}/${userId}`).remove();
-    // }
+    // The heartbeat tree must hold exactly the open sessions (see the watchdog).
+    if (isPunchOut) {
+      await admin.database().ref(`${HEARTBEAT_PATH}/${userId}`).remove();
+    }
 
     const userDoc = await db.collection("Users").doc(userId).get();
     if (!userDoc.exists) return;
     const user = userDoc.data();
     const userName = `${user.firstName} ${user.lastName}`;
 
-    // TODO(after-migration): seed the heartbeat on punch-in / resume.
-    // if ((isPunchIn || isResume) && user.autoPunchOutDisabled !== true) {
-    //   await admin.database().ref(`${HEARTBEAT_PATH}/${userId}`).set({
-    //     ts: admin.database.ServerValue.TIMESTAMP,
-    //     trackingId: event.params.trackingId,
-    //   });
-    // }
+    // Seed it, so a phone that dies before its first heartbeat is still watched.
+    if ((isPunchIn || isResume) && user.autoPunchOutDisabled !== true) {
+      await admin.database().ref(`${HEARTBEAT_PATH}/${userId}`).set({
+        ts: admin.database.ServerValue.TIMESTAMP,
+        trackingId: event.params.trackingId,
+      });
+    }
 
     const manager = await getDirectManager(userId);
     if (!manager) return;
@@ -263,8 +263,7 @@ exports.onCommentWrite = onDocumentCreated(
 const HEARTBEAT_STALE_THRESHOLD_MS = 2 * HEARTBEAT_INTERVAL_MINUTE * 60 * 1000;
 
 // All heartbeats in the Realtime Database, as { userId: { ts, trackingId } }.
-// A failure (or no database yet) must not stop the watchdog: it falls back to
-// the Firestore heartbeat that older builds write.
+// On a read failure this returns none, so that run checks nothing (and logs).
 async function readRtdbHeartbeats() {
   try {
     const snap = await admin.database().ref(HEARTBEAT_PATH).get();
@@ -275,41 +274,31 @@ async function readRtdbHeartbeats() {
   }
 }
 
-// TODO(after-migration): once every user is on a build that writes the
-// Realtime Database heartbeat (raise minBuild in Config/app and wait until no
-// recent Tracking doc still gets locationHeartbeatTimestamp), stop reading
-// every open session on every run:
-//  1. In the watchdog, drop the collection-group query and loop over
-//     staleOpenSessions() below instead of snap.docs (same ref / id / data()).
-//  2. Uncomment the seed and purge in onTrackingWrite. The tree must hold
-//     exactly the open sessions, or closed ones look stale forever.
-//  3. In heartbeat.js, drop the locationHeartbeatTimestamp fallback; delete the
-//     isPunchedIn collection-group override in firestore.indexes.json.
-//
-// async function staleOpenSessions(rtdbHeartbeats, now) {
-//   const stale = [];
-//   await Promise.all(Object.entries(rtdbHeartbeats).map(async ([userId, entry]) => {
-//     if (!entry || !entry.trackingId) return;
-//     if (now - entry.ts < HEARTBEAT_STALE_THRESHOLD_MS) return;
-//     const doc = await db.collection("Users").doc(userId)
-//       .collection("Tracking").doc(entry.trackingId).get();
-//     if (!doc.exists || doc.data().isPunchedIn !== true) {
-//       await admin.database().ref(`${HEARTBEAT_PATH}/${userId}`).remove();
-//       return;
-//     }
-//     stale.push(doc);
-//   }));
-//   return stale;
-// }
+// The open sessions whose Realtime Database heartbeat is stale, as Tracking
+// docs. Reads a session only when its entry has gone quiet, not every open one
+// on every run. An entry whose session is closed or gone is removed.
+async function staleOpenSessions(rtdbHeartbeats, now) {
+  const stale = [];
+  await Promise.all(Object.entries(rtdbHeartbeats).map(async ([userId, entry]) => {
+    if (!entry || !entry.trackingId) return;
+    if (now - entry.ts < HEARTBEAT_STALE_THRESHOLD_MS) return;
+    const doc = await db.collection("Users").doc(userId)
+      .collection("Tracking").doc(entry.trackingId).get();
+    if (!doc.exists || doc.data().isPunchedIn !== true) {
+      await admin.database().ref(`${HEARTBEAT_PATH}/${userId}`).remove();
+      return;
+    }
+    stale.push(doc);
+  }));
+  return stale;
+}
 
 exports.locationTrackingWatchdog = onSchedule(
   { schedule: `every ${WATCHDOG_SCHEDULE_MINUTES} minutes`, region: "asia-south1" },
   async () => {
     const now = Date.now();
-    const [snap, rtdbHeartbeats] = await Promise.all([
-      db.collectionGroup("Tracking").where("isPunchedIn", "==", true).get(),
-      readRtdbHeartbeats(),
-    ]);
+    const rtdbHeartbeats = await readRtdbHeartbeats();
+    const sessions = await staleOpenSessions(rtdbHeartbeats, now);
 
     // Users flagged `autoPunchOutDisabled: true` (set by hand) are left alone:
     // no wake-up pings, no auto punch-out. Their app sends no heartbeat, so
@@ -322,7 +311,7 @@ exports.locationTrackingWatchdog = onSchedule(
       return (await disabledUsers).has(userId);
     };
 
-    await Promise.all(snap.docs.map(async (doc) => {
+    await Promise.all(sessions.map(async (doc) => {
       const data = doc.data();
       const userId = doc.ref.parent.parent.id;
       const date = doc.id.substring(0, 10);

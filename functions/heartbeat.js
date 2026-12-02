@@ -1,7 +1,6 @@
 // Heartbeat helpers for the watchdog (tests: test/heartbeat.test.js).
 // The app writes heartbeat/{userId} = { ts, trackingId } to the Realtime
-// Database; builds that predate it write locationHeartbeatTimestamp on the
-// Tracking doc. The watchdog accepts either and uses the newer.
+// Database; the server seeds it at punch-in and resume.
 
 const HEARTBEAT_PATH = "heartbeat";
 
@@ -18,9 +17,6 @@ function heartbeatAtMs({ tracking, rtdbEntry, trackingId, now }) {
   if (rtdbEntry && rtdbEntry.trackingId === trackingId && typeof rtdbEntry.ts === "number") {
     candidates.push(rtdbEntry.ts);
   }
-  // TODO(after-migration): delete these two lines (the Firestore heartbeat).
-  const fromDoc = millis(tracking.locationHeartbeatTimestamp);
-  if (fromDoc !== null) candidates.push(fromDoc);
   if (candidates.length) return Math.max(...candidates);
 
   // lastBatchSyncedAt was called lastUpdatedAt in older builds.
