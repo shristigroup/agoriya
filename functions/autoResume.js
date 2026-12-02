@@ -3,27 +3,18 @@
 //
 // The watchdog closes a session when the phone goes quiet; a phone that was
 // only out of signal starts sending again, and its session is reopened. Only
-// the watchdog's own closes are reopened, and only the user's latest session,
-// on the day it was closed (so a phone that wakes up the next morning does not
-// reopen last night's session).
+// the watchdog's own closes are reopened, and only the user's latest session.
 
 const { onValueCreated } = require("firebase-functions/v2/database");
 const admin = require("firebase-admin");
 const { HEARTBEAT_PATH } = require("./heartbeat");
 
-const IST_OFFSET_MS = 330 * 60 * 1000;
-
-function istDay(ms) {
-  return new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 10);
-}
-
 // Pure, so it can be unit-tested.
-function canAutoResume({ tracking, trackingId, entryTrackingId, newerSessionExists, now }) {
+function canAutoResume({ tracking, trackingId, entryTrackingId, newerSessionExists }) {
   if (!tracking || trackingId !== entryTrackingId) return false;
   if (tracking.isPunchedIn === true || !tracking.stopTime) return false;
   if (!tracking.autoClosedReason) return false;
-  if (newerSessionExists) return false;
-  return istDay(tracking.stopTime.toMillis()) === istDay(now);
+  return !newerSessionExists;
 }
 
 // A heartbeat entry appears at punch-in/resume (the server seeds it) and when a
@@ -51,7 +42,6 @@ function onHeartbeatCreated({ sendNotification }) {
           trackingId: ref.id,
           entryTrackingId: entry.trackingId,
           newerSessionExists: !newer.empty,
-          now: Date.now(),
         })) return false;
         tx.update(ref, {
           stopTime: admin.firestore.FieldValue.delete(),

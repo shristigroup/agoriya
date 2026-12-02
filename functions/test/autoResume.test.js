@@ -16,11 +16,10 @@ const base = {
   trackingId: ID,
   entryTrackingId: ID,
   newerSessionExists: false,
-  now: Date.parse("2026-12-02T07:30:00Z"), // 13:00 IST, same day
 };
 const can = (over) => canAutoResume({ ...base, ...over });
 
-test("reopens a session the watchdog closed, the same day", () => {
+test("reopens a session the watchdog closed", () => {
   assert.strictEqual(can({}), true);
 });
 
@@ -38,15 +37,6 @@ test("the heartbeat must be for this session", () => {
 
 test("not when the user has started a newer session", () => {
   assert.strictEqual(can({ newerSessionExists: true }), false);
-});
-
-test("not on a later day than the close", () => {
-  assert.strictEqual(can({ now: Date.parse("2026-12-02T19:00:00Z") }), false); // 00:30 IST next day
-});
-
-test("the day is the Indian day: a close at 00:10 IST counts for 00:50 IST", () => {
-  const tracking = { ...closed, stopTime: ts("2026-12-01T18:40:00Z") }; // 00:10 IST Dec 2
-  assert.strictEqual(can({ tracking, now: Date.parse("2026-12-01T19:20:00Z") }), true);
 });
 
 test("a missing session or stopTime is never reopened", () => {
