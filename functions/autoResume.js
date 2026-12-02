@@ -1,5 +1,5 @@
-// Reopens a session the watchdog closed when its phone's heartbeat reappears
-// (tests: test/autoResume.test.js).
+// Reopens a session the watchdog closed when its phone's heartbeat reappears,
+// and the manager notifications for that (tests: test/autoResume.test.js).
 //
 // The watchdog closes a session when the phone goes quiet; a phone that was
 // only out of signal starts sending again, and its session is reopened. Only
@@ -76,4 +76,39 @@ function onHeartbeatCreated({ sendNotification }) {
   );
 }
 
-module.exports = { canAutoResume, onHeartbeatCreated };
+// What a manager is told when a team member's session closes or reopens. An
+// automatic close or reopen says so.
+
+function punchOutMessage({ userName, autoClosed, durationText }) {
+  if (autoClosed) {
+    return {
+      title: `${userName} got punched out`,
+      body: durationText
+        ? `Phone stopped sending location · Total time: ${durationText}`
+        : "Phone stopped sending location",
+    };
+  }
+  return {
+    title: `${userName} punched out`,
+    body: durationText ? `Total time: ${durationText}` : "Has ended their work day.",
+  };
+}
+
+// True when this write is onHeartbeatCreated reopening the session: it sets
+// autoResumedAt, which a user's own resume never does.
+function isAutoResume(before, after) {
+  const at = after && after.autoResumedAt;
+  if (!at) return false;
+  const previous = before && before.autoResumedAt;
+  return !previous || previous.toMillis() !== at.toMillis();
+}
+
+function resumeMessage({ userName, autoResumed }) {
+  return autoResumed
+    ? { title: `${userName} session is auto resumed`, body: "Location is coming in again" }
+    : { title: `${userName} resumed session`, body: "Session resumed" };
+}
+
+module.exports = {
+  canAutoResume, onHeartbeatCreated, punchOutMessage, resumeMessage, isAutoResume,
+};

@@ -1,6 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { canAutoResume } = require("../autoResume");
+const {
+  canAutoResume, punchOutMessage, resumeMessage, isAutoResume,
+} = require("../autoResume");
 
 const ts = (iso) => ({ toMillis: () => Date.parse(iso) });
 const ID = "2026-12-02_11:16:23";
@@ -50,4 +52,37 @@ test("the day is the Indian day: a close at 00:10 IST counts for 00:50 IST", () 
 test("a missing session or stopTime is never reopened", () => {
   assert.strictEqual(can({ tracking: undefined }), false);
   assert.strictEqual(can({ tracking: { isPunchedIn: false, autoClosedReason: "no_location_data" } }), false);
+});
+
+test("a user's own punch-out", () => {
+  assert.deepStrictEqual(
+    punchOutMessage({ userName: "Asha", autoClosed: false, durationText: "8h 5m" }),
+    { title: "Asha punched out", body: "Total time: 8h 5m" });
+  assert.strictEqual(
+    punchOutMessage({ userName: "Asha", autoClosed: false, durationText: "" }).body,
+    "Has ended their work day.");
+});
+
+test("an automatic close says so and why", () => {
+  assert.deepStrictEqual(
+    punchOutMessage({ userName: "Asha", autoClosed: true, durationText: "17m" }),
+    { title: "Asha got punched out", body: "Phone stopped sending location · Total time: 17m" });
+  assert.strictEqual(
+    punchOutMessage({ userName: "Asha", autoClosed: true, durationText: "" }).body,
+    "Phone stopped sending location");
+});
+
+test("a user's own resume vs an automatic one", () => {
+  assert.strictEqual(resumeMessage({ userName: "Asha", autoResumed: false }).title, "Asha resumed session");
+  assert.strictEqual(resumeMessage({ userName: "Asha", autoResumed: true }).title, "Asha session is auto resumed");
+});
+
+const at = (ms) => ({ toMillis: () => ms });
+
+test("isAutoResume: autoResumedAt newly set or changed", () => {
+  assert.strictEqual(isAutoResume({}, { autoResumedAt: at(5) }), true);
+  assert.strictEqual(isAutoResume({ autoResumedAt: at(5) }, { autoResumedAt: at(9) }), true);
+  assert.strictEqual(isAutoResume({ autoResumedAt: at(5) }, { autoResumedAt: at(5) }), false);
+  assert.strictEqual(isAutoResume({ autoResumedAt: at(5) }, {}), false);
+  assert.strictEqual(isAutoResume({}, {}), false);
 });

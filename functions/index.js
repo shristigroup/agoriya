@@ -1,7 +1,8 @@
 const { onDocumentWritten, onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
-const { onHeartbeatCreated } = require("./autoResume");
-const { punchOutMessage, resumeMessage, isAutoResume } = require("./managerMessages");
+const {
+  onHeartbeatCreated, punchOutMessage, resumeMessage, isAutoResume,
+} = require("./autoResume");
 const { classifyAutoClose, isDeadTokenError } = require("./autoClose");
 const { HEARTBEAT_PATH, heartbeatAtMs } = require("./heartbeat");
 const admin = require("firebase-admin");
