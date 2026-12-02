@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Push the AI assistant's text (the repo's assistant/ folder) to Firestore.
+ * Seed the AI assistant's text (the repo's lib/features/assistant/resources/seed_data/ folder) into Firestore.
  *
  *   node scripts/push_assistant_config.js            # dry run: shows what would change, writes nothing
  *   node scripts/push_assistant_config.js --push     # write it
  *
- * assistant/assistant.json          -> Config/assistant            (systemPrompt, openingMessage, cannotHelp;
+ * seed_data/assistant.json         -> Config/assistant            (systemPrompt, openingMessage, cannotHelp;
  *                                      merged, so the limits, model and kill switches there are untouched)
- * assistant/resources/<name>.json   -> Config/assistant/resources/<name>   (replaced)
+ * seed_data/<resource>.json       -> Config/assistant/resources/<resource>   (replaced)
  *
  * The app reads these when the assistant opens (lib/features/assistant/assistant_texts.dart).
  * Edit the files, review them in a PR, then run this; no app release is needed.
@@ -20,7 +20,7 @@ const fs = require("fs");
 const path = require("path");
 const admin = require(path.join(__dirname, "..", "functions", "node_modules", "firebase-admin"));
 
-const ROOT = path.join(__dirname, "..", "assistant");
+const ROOT = path.join(__dirname, "..", "lib", "features", "assistant", "resources", "seed_data");
 const PUSH = process.argv.includes("--push");
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
@@ -53,8 +53,9 @@ function check(root, resources) {
 async function main() {
   const root = readJson(path.join(ROOT, "assistant.json"));
   const resources = {};
-  for (const f of fs.readdirSync(path.join(ROOT, "resources")).filter((f) => f.endsWith(".json"))) {
-    resources[f.replace(/\.json$/, "")] = readJson(path.join(ROOT, "resources", f));
+  // every other file in seed_data/ is one resource (shift.json -> resources/shift)
+  for (const f of fs.readdirSync(ROOT).filter((f) => f.endsWith(".json") && f !== "assistant.json")) {
+    resources[f.replace(/\.json$/, "")] = readJson(path.join(ROOT, f));
   }
   const problems = check(root, resources);
   if (problems.length) {

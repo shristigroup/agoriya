@@ -105,7 +105,7 @@ class ParamDef {
 }
 
 /// An action in code: its name, parameters and what it does. No text for the
-/// model here; that lives in the repo's assistant/ files and in Firestore.
+/// model here; that lives in the seed_data/ files and in Firestore.
 class ActionDef {
   final String name;
   final Map<String, ParamDef> params;

@@ -4,7 +4,7 @@ import '../assistant_data.dart';
 import '../assistant_models.dart';
 
 /// The member resource: list (with filters) and delete. Owners do not add or
-/// edit members here. Text for the model: assistant/resources/member.json.
+/// edit members here. Text for the model: seed_data/member.json.
 ResourceDef memberResource(AssistantData data, {required String ownerId}) {
   return ResourceDef('member', [
     ActionDef(

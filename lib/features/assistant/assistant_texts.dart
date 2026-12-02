@@ -4,7 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// each resource's explanation and each action's description. It lives in
 /// Firestore (Config/assistant and Config/assistant/resources/{name}), loaded
 /// when the assistant opens, and is edited without an app release. The source
-/// of truth is the repo's assistant/ folder, pushed by
+/// of truth is the seed_data/ folder next to the resources, pushed by
 /// scripts/push_assistant_config.js. Nothing here is built into the app.
 class ActionText {
   final String description;

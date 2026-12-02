@@ -10,18 +10,20 @@ import 'package:agoriya/features/assistant/resources/attendance_resource.dart';
 import 'package:agoriya/features/assistant/resources/member_resource.dart';
 import 'package:agoriya/features/assistant/resources/shift_resource.dart';
 
-/// The real text files from the repo's assistant/ folder, as pushed to Firestore.
+/// The real seed files (lib/features/assistant/resources/seed_data), as pushed to Firestore.
 Map<String, dynamic> readJson(String path) =>
     jsonDecode(File(path).readAsStringSync()) as Map<String, dynamic>;
 
 AssistantTexts repoTexts() {
   final docs = <String, Map<String, dynamic>>{};
-  for (final f in Directory('assistant/resources').listSync().whereType<File>()) {
-    if (f.path.endsWith('.json')) {
-      docs[f.uri.pathSegments.last.replaceAll('.json', '')] = readJson(f.path);
+  const dir = 'lib/features/assistant/resources/seed_data';
+  for (final f in Directory(dir).listSync().whereType<File>()) {
+    final name = f.uri.pathSegments.last;
+    if (name.endsWith('.json') && name != 'assistant.json') {
+      docs[name.replaceAll('.json', '')] = readJson(f.path);
     }
   }
-  return AssistantTexts.fromMaps(readJson('assistant/assistant.json'), docs)!;
+  return AssistantTexts.fromMaps(readJson('$dir/assistant.json'), docs)!;
 }
 
 List<ResourceDef> resourcesFor(FakeData d) => [
@@ -49,7 +51,7 @@ void main() {
     for (final r in resourcesFor(data)) {
       final rt = texts.resources[r.name];
       if (rt == null) {
-        problems.add('no assistant/resources/${r.name}.json');
+        problems.add('no seed_data/${r.name}.json');
         continue;
       }
       for (final a in r.actions) {

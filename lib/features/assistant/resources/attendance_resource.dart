@@ -2,7 +2,7 @@ import '../assistant_data.dart';
 import '../assistant_models.dart';
 
 /// The attendance resource: today's status and a member's history. Text for the
-/// model: assistant/resources/attendance.json.
+/// model: seed_data/attendance.json.
 ResourceDef attendanceResource(AssistantData data) {
   return ResourceDef('attendance', [
     ActionDef(

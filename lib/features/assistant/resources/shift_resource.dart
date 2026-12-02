@@ -17,7 +17,7 @@ int? parseHhmm(String? s) {
 /// The shift resource. Reads return data; writes return a proposal that runs
 /// only when the owner taps Confirm. Places come only from find_place (referred
 /// to by id), so the model cannot invent coordinates. The words that describe
-/// all this to the model are in assistant/resources/shift.json.
+/// all this to the model are in seed_data/shift.json.
 ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
   final places = <String, PlaceResult>{};
   var placeCounter = 0;
