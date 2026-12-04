@@ -10,9 +10,9 @@ ResourceDef memberResource(AssistantData data, {required String ownerId}) {
     ActionDef(
       name: 'list',
       params: const {
-        'withoutShift': ParamDef(ParamType.boolean, required: false),
-        'shiftId': ParamDef(ParamType.string, required: false),
-        'nameContains': ParamDef(ParamType.string, required: false),
+        'withoutShift': ParamSpec(ParamType.boolean, required: false),
+        'shiftId': ParamSpec(ParamType.string, required: false),
+        'nameContains': ParamSpec(ParamType.string, required: false),
       },
       run: (a) async {
         final members = await data.members();
@@ -46,7 +46,7 @@ ResourceDef memberResource(AssistantData data, {required String ownerId}) {
     ),
     ActionDef(
       name: 'delete',
-      params: const {'memberId': ParamDef(ParamType.string)},
+      params: const {'memberId': ParamSpec(ParamType.string)},
       run: (a) async {
         final id = (a['memberId'] ?? '').toString();
         if (id == ownerId) {

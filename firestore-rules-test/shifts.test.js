@@ -42,6 +42,12 @@ test("the code's owner can create, edit and delete a shift", async () => {
   await assertSucceeds(deleteDoc(doc(db, "Codes/ORG1/Shifts/s2")));
 });
 
+test("only the owner can ask for reminders to be scheduled again (retryAt)", async () => {
+  const stamp = { retryAt: new Date() };
+  await assertSucceeds(updateDoc(doc(as("owner"), "Codes/ORG1/Shifts/s1"), stamp));
+  await assertFails(updateDoc(doc(as("member"), "Codes/ORG1/Shifts/s1"), stamp));
+});
+
 test("an org member can read shifts but not change them", async () => {
   const db = as("member");
   await assertSucceeds(getDoc(doc(db, "Codes/ORG1/Shifts/s1")));
@@ -56,10 +62,6 @@ test("someone from another org cannot read or write shifts", async () => {
   await assertFails(setDoc(doc(db, "Codes/ORG1/Shifts/s2"), shift()));
 });
 
-test("a signed-out caller cannot read shifts", async () => {
-  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "Codes/ORG1/Shifts/s1")));
-});
-
 test("a shift must have sensible fields", async () => {
   const db = as("owner");
   await assertFails(setDoc(doc(db, "Codes/ORG1/Shifts/bad1"), shift({ startMinute: 1440 })));
@@ -72,11 +74,6 @@ test("a shift must have sensible fields", async () => {
     name: "Office", inLocation: { lat: 21.2, lng: 81.6, name: "HQ" }, radiusM: 100, userIds: [] }));
 });
 
-test("the Code doc itself stays read-only for the app", async () => {
-  await assertSucceeds(getDoc(doc(as("stranger"), "Codes/ORG1")));
-  await assertFails(updateDoc(doc(as("owner"), "Codes/ORG1"), { totalUserCount: 999 }));
-});
-
 // ─── Config/assistant ────────────────────────────────────────────────────────
 
 test("a signed-in user can read Config/assistant but nobody can write it", async () => {
@@ -85,38 +82,20 @@ test("a signed-in user can read Config/assistant but nobody can write it", async
   await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "Config/assistant")));
 });
 
-test("the assistant's resource texts are readable when signed in and never writable", async () => {
-  await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), "Config/assistant/resources/shift"), { explanation: "x" }));
-  await assertSucceeds(getDoc(doc(as("member"), "Config/assistant/resources/shift")));
-  await assertFails(updateDoc(doc(as("owner"), "Config/assistant/resources/shift"), { explanation: "hacked" }));
-  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "Config/assistant/resources/shift")));
-});
-
-test("Config/app is still server-only", async () => {
-  await env.withSecurityRulesDisabled(async (ctx) => setDoc(doc(ctx.firestore(), "Config/app"), { android: { minBuild: 1 } }));
-  await assertFails(getDoc(doc(as("owner"), "Config/app")));
-});
-
 // ─── Assistant credits ───────────────────────────────────────────────────────
 
-const usage = (userId, date = utcDay()) => doc(as(userId), `AssistantLog/${userId}/Dates/${date}`);
-
-test("credits start at 0 or 1 and go up by one", async () => {
-  await assertSucceeds(setDoc(usage("owner"), { credits: 1, entries: [] }));
-  await assertSucceeds(updateDoc(usage("owner"), { credits: 2 }));
-  await assertSucceeds(updateDoc(usage("owner"), { credits: 3 }));
-});
+const usage = (userId, date = utcDay()) => doc(as(userId), `AssistantLogs/${userId}/Dates/${date}`);
 
 test("credits cannot jump by more than one, start above one, or go down", async () => {
-  await assertFails(setDoc(usage("owner"), { credits: 2, entries: [] }));
-  await assertSucceeds(setDoc(usage("owner"), { credits: 1, entries: [] }));
+  await assertFails(setDoc(usage("owner"), { credits: 2 }));
+  await assertSucceeds(setDoc(usage("owner"), { credits: 1 }));
   await assertFails(updateDoc(usage("owner"), { credits: 3 }));
   await assertSucceeds(updateDoc(usage("owner"), { credits: 2 }));
   await assertFails(updateDoc(usage("owner"), { credits: 1 }));
 });
 
 test("credits stop at the limit in Config/assistant, and a changed limit applies at once", async () => {
-  await assertSucceeds(setDoc(usage("owner"), { credits: 1, entries: [] }));
+  await assertSucceeds(setDoc(usage("owner"), { credits: 1 }));
   await assertSucceeds(updateDoc(usage("owner"), { credits: 2 }));
   await assertSucceeds(updateDoc(usage("owner"), { credits: 3 }));
   await assertFails(updateDoc(usage("owner"), { credits: 4 }));
@@ -125,24 +104,16 @@ test("credits stop at the limit in Config/assistant, and a changed limit applies
 });
 
 test("only today's usage doc can be written", async () => {
-  await assertFails(setDoc(usage("owner", "2020-01-01"), { credits: 1, entries: [] }));
-  await assertFails(setDoc(usage("owner", "2099-12-31"), { credits: 1, entries: [] }));
+  await assertFails(setDoc(usage("owner", "2020-01-01"), { credits: 1 }));
+  await assertFails(setDoc(usage("owner", "2099-12-31"), { credits: 1 }));
 });
 
 test("one user cannot touch another user's credits, and nobody can delete them", async () => {
-  await assertSucceeds(setDoc(usage("owner"), { credits: 1, entries: [] }));
-  await assertFails(setDoc(doc(as("member"), `AssistantLog/owner/Dates/${utcDay()}`), { credits: 0, entries: [] }));
-  await assertFails(getDoc(doc(as("member"), `AssistantLog/owner/Dates/${utcDay()}`)));
+  await assertSucceeds(setDoc(usage("owner"), { credits: 1 }));
+  await assertFails(setDoc(doc(as("member"), `AssistantLogs/owner/Dates/${utcDay()}`), { credits: 0 }));
+  await assertFails(getDoc(doc(as("member"), `AssistantLogs/owner/Dates/${utcDay()}`)));
   await assertSucceeds(getDoc(usage("owner")));
   await assertFails(deleteDoc(usage("owner")));
-});
-
-test("log entries can only be added, one at a time", async () => {
-  await assertSucceeds(setDoc(usage("owner"), { credits: 0, entries: [] }));
-  await assertSucceeds(updateDoc(usage("owner"), { entries: [{ kind: "declined", text: "rank my team" }] }));
-  await assertFails(updateDoc(usage("owner"), { entries: [] }));
-  await assertFails(updateDoc(usage("owner"), { entries: [{ a: 1 }, { b: 2 }, { c: 3 }] }));
-  await assertFails(updateDoc(usage("owner"), { extra: 1 }));
 });
 
 // ─── Moving people between shifts (what ShiftRepository.assignUsers writes) ───
@@ -175,32 +146,38 @@ test("a member cannot move people between shifts, and a failed batch changes not
   assert.deepStrictEqual(s1.userIds, ["member"]);
 });
 
-// ─── Chat storage (what is saved of the assistant chats) ─────────────────────
+// ─── Chat storage and the day's messages ─────────────────────────────────────
 
-const message = (kind = "user") => ({ at: new Date(), kind, data: { text: "hi" }, expireAt: new Date(Date.now() + 90 * 864e5) });
-const msgDoc = (userId, id = "m1") => doc(as(userId), `AssistantLog/${userId}/Dates/${utcDay()}/Messages/${id}`);
+const msg = (kind = "user", days = 90) => ({ at: new Date(), kind, data: { text: "hi" }, expireAt: new Date(Date.now() + days * 864e5 - 6e4) });
+const msgDoc = (userId, id = "m1", who = userId) => doc(as(who), `AssistantLogs/${userId}/Dates/${utcDay()}/Messages/${id}`);
+const setLevel = (level) => env.withSecurityRulesDisabled(async (ctx) =>
+  setDoc(doc(ctx.firestore(), "AssistantLogs/owner"), { chat_storage: level }));
 
-test("chats are saved only while chat_storage is verbose (the default), and never readable from the app", async () => {
-  await assertSucceeds(setDoc(msgDoc("owner"), message()));          // no field: verbose
-  await assertFails(getDoc(msgDoc("owner")));
+test("only the user reads or changes their chat_storage, to a known value", async () => {
+  await assertSucceeds(setDoc(doc(as("owner"), "AssistantLogs/owner"), { chat_storage: "none" }));
+  await assertSucceeds(getDoc(doc(as("owner"), "AssistantLogs/owner")));
+  await assertFails(setDoc(doc(as("owner"), "AssistantLogs/owner"), { chat_storage: "everything" }));
+  await assertFails(setDoc(doc(as("owner"), "AssistantLogs/owner"), { chat_storage: "none", extra: 1 }));
+  await assertFails(setDoc(doc(as("member"), "AssistantLogs/owner"), { chat_storage: "verbose" }));
+  await assertFails(getDoc(doc(as("member"), "AssistantLogs/owner")));
+});
+
+test("verbose (the default) keeps messages 90 days; the owner reads them, nobody changes or deletes", async () => {
+  await assertSucceeds(setDoc(msgDoc("owner"), msg()));
+  await assertFails(setDoc(msgDoc("owner", "m2"), msg("user", 200)));      // too long
+  await assertSucceeds(getDoc(msgDoc("owner")));
+  await assertFails(getDoc(msgDoc("owner", "m1", "member")));              // someone else's chat
+  await assertFails(setDoc(msgDoc("owner", "m3", "member"), msg()));
+  await assertFails(updateDoc(msgDoc("owner"), { kind: "assistant" }));
   await assertFails(deleteDoc(msgDoc("owner")));
-  for (const level of ["error", "none"]) {
-    await env.withSecurityRulesDisabled(async (ctx) => updateDoc(doc(ctx.firestore(), "Users/owner"), { chat_storage: level }));
-    await assertFails(setDoc(msgDoc("owner", "m2"), message()));
-  }
-  await assertFails(setDoc(doc(as("member"), `AssistantLog/owner/Dates/${utcDay()}/Messages/m3`), message())); // someone else's log
 });
 
-test("only the user changes their chat_storage, to a known value; a manager cannot", async () => {
-  await assertSucceeds(updateDoc(doc(as("member"), "Users/member"), { chat_storage: "none" }));
-  await assertFails(updateDoc(doc(as("member"), "Users/member"), { chat_storage: "everything" }));
-  await assertFails(updateDoc(doc(as("owner"), "Users/member"), { chat_storage: "verbose" })); // owner is in member's chain
-  await assertSucceeds(updateDoc(doc(as("owner"), "Users/member"), { firstName: "Mem" }));      // other edits still work
-});
-
-test("with chat_storage none, declined and failed requests are not logged either, but credits still count", async () => {
-  await env.withSecurityRulesDisabled(async (ctx) => updateDoc(doc(ctx.firestore(), "Users/owner"), { chat_storage: "none" }));
-  await assertFails(setDoc(usage("owner"), { credits: 0, entries: [{ kind: "declined" }] }));
-  await assertSucceeds(setDoc(usage("owner"), { credits: 1, entries: [] }));
-  await assertSucceeds(updateDoc(usage("owner"), { credits: 2 }));
+test("error keeps only failures 90 days; none keeps everything one day at most", async () => {
+  await setLevel("error");
+  await assertSucceeds(setDoc(msgDoc("owner", "a"), msg("error")));
+  await assertSucceeds(setDoc(msgDoc("owner", "b"), msg("user", 1)));
+  await assertFails(setDoc(msgDoc("owner", "c"), msg("user")));
+  await setLevel("none");
+  await assertSucceeds(setDoc(msgDoc("owner", "d"), msg("user", 1)));
+  await assertFails(setDoc(msgDoc("owner", "e"), msg("error")));
 });

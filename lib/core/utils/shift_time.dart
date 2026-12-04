@@ -1,18 +1,14 @@
 import '../../data/models/shift_model.dart';
 
 /// Late / early arithmetic for punch-in and punch-out against a shift.
-/// All times are the phone's local time (India), the same clock the shift's
-/// minutes are expressed in.
+/// All times are the phone's local clock (callers only use this when that
+/// clock is in the shift's timezone, see shift_check.dart).
 class ShiftTime {
   /// Within this many minutes of the shift's start or end is not anomalous.
   static const int graceMinutes = 10;
 
   static DateTime _at(DateTime day, int minute) =>
       DateTime(day.year, day.month, day.day).add(Duration(minutes: minute));
-
-  /// The shift's start on [day] (local), or null if it has no start time.
-  static DateTime? startOn(ShiftModel s, DateTime day) =>
-      s.startMinute == null ? null : _at(day, s.startMinute!);
 
   /// The shift's end for the shift day that starts on [day]. A night shift
   /// ends the next morning.

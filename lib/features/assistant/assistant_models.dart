@@ -74,9 +74,11 @@ enum ParamType { string, integer, number, boolean, stringList }
 
 class ParamSpec {
   final ParamType type;
+
+  /// Empty in code; the words for the model come from Firestore.
   final String description;
   final bool required;
-  const ParamSpec(this.type, this.description, {this.required = true});
+  const ParamSpec(this.type, {this.description = '', this.required = true});
 }
 
 /// What running an action produced: data for the model, or a proposal (for a
@@ -96,19 +98,11 @@ class ActionOutcome {
         proposal = null;
 }
 
-/// What the app knows about an action's parameter. The words that describe it to
-/// the model come from Firestore (see assistant_texts.dart).
-class ParamDef {
-  final ParamType type;
-  final bool required;
-  const ParamDef(this.type, {this.required = true});
-}
-
 /// An action in code: its name, parameters and what it does. No text for the
 /// model here; that lives in the seed_data/ files and in Firestore.
 class ActionDef {
   final String name;
-  final Map<String, ParamDef> params;
+  final Map<String, ParamSpec> params;
   final Future<ActionOutcome> Function(Map<String, dynamic> args) run;
   const ActionDef({required this.name, this.params = const {}, required this.run});
 }

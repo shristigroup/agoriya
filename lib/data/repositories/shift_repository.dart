@@ -49,6 +49,10 @@ class ShiftRepository {
     await batch.commit();
   }
 
+  /// Asks the server to queue this shift's reminders again (see onShiftWrite).
+  Future<void> retryReminders(String code, String shiftId) =>
+      _shifts(code).doc(shiftId).update({'retryAt': FieldValue.serverTimestamp()});
+
   Future<void> removeUsers(String code, String shiftId, List<String> userIds) =>
       _shifts(code).doc(shiftId).update({'userIds': FieldValue.arrayRemove(userIds)});
 }

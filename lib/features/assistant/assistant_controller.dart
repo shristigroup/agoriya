@@ -59,6 +59,7 @@ class AssistantController extends ChangeNotifier {
   int? creditsLeft;
   late String _chatDate;
   bool _stopped = false;
+  bool _interrupted = false;
   int _usedThisPrompt = 0;
   final List<String> _toolsThisPrompt = [];
 
@@ -71,12 +72,18 @@ class AssistantController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Saves an event of the conversation, only while chat storage is verbose.
+  static const _failureKinds = {'error', 'declined', 'too_many_steps'};
+  static const Duration retention = Duration(days: 90);
+
+  /// Saves an event of the conversation. Today's events are always saved (the chat
+  /// is rebuilt from them); how long they are kept follows the user's chat storage.
   void _event(String kind, Map<String, dynamic> data) {
-    if (chatStorage == ChatStorage.verbose) {
-      // ignore: unawaited_futures
-      chatLog.event(kind, data);
-    }
+    final n = _now().toUtc();
+    final keepLong = chatStorage == ChatStorage.verbose ||
+        (chatStorage == ChatStorage.error && _failureKinds.contains(kind));
+    final expireAt = keepLong ? n.add(retention) : DateTime.utc(n.year, n.month, n.day + 1);
+    // ignore: unawaited_futures
+    chatLog.event(kind, data, expireAt);
   }
 
   Future<void> init() async {
@@ -84,7 +91,52 @@ class AssistantController extends ChangeNotifier {
       ..clear()
       ..add(ChatMessage(ChatRole.assistant, _opening()));
     await _refreshCredits();
+    await _restore();
     notifyListeners();
+  }
+
+  /// Rebuilds today's chat from what was saved: the messages shown, and the
+  /// history the model gets (so a notice, or an earlier question, still counts).
+  Future<void> _restore() async {
+    try {
+      for (final e in await chatLog.today()) {
+        final text = e.data['text']?.toString() ?? '';
+        final title = e.data['title']?.toString() ?? '';
+        switch (e.kind) {
+          case 'user':
+            messages.add(ChatMessage(ChatRole.user, text));
+            _history.add(Turn.user(text));
+          case 'assistant':
+            messages.add(ChatMessage(ChatRole.assistant, text));
+            final last = _history.isEmpty ? null : _history.last;
+            if (last != null && last.role == 'model') _history.removeLast();
+            _history.add(Turn.model(text: last?.role == 'model' ? '${last!.text}\n$text' : text));
+          case 'notice':
+            messages.add(ChatMessage(ChatRole.assistant, text));
+            _history.add(Turn.user('[Notice from the system, already shown to the owner: $text]'));
+          case 'proposal':
+            messages.add(ChatMessage(ChatRole.note, 'Proposed: $title'));
+          case 'confirmed':
+            messages.add(ChatMessage(ChatRole.note, 'Confirmed: $title'));
+            _history.add(Turn.user('[The owner confirmed: $title. Result: ${e.data['result']}]'));
+          case 'confirm_failed':
+            messages.add(ChatMessage(ChatRole.note, 'Failed: $title'));
+            _history.add(Turn.user('[Confirming "$title" failed: ${e.data['error']}]'));
+          case 'cancelled':
+            messages.add(ChatMessage(ChatRole.note, 'Cancelled: $title'));
+            _history.add(Turn.user('[The owner cancelled: $title]'));
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// The app came back to the foreground after [away]. A call that was running
+  /// while the phone had the app suspended cannot be trusted to finish.
+  void resumedAfter(Duration away) {
+    if (busy && away.inSeconds >= config.callTimeoutSeconds) {
+      _interrupted = true;
+      llm.cancel();
+    }
   }
 
   Future<void> _refreshCredits() async {
@@ -107,6 +159,7 @@ class AssistantController extends ChangeNotifier {
     _event('user', {'text': text});
     busy = true;
     _stopped = false;
+    _interrupted = false;
     _usedThisPrompt = 0;
     _toolsThisPrompt.clear();
     notifyListeners();
@@ -138,16 +191,13 @@ class AssistantController extends ChangeNotifier {
     if (_history.length > keep) _history.removeRange(keep, _history.length);
   }
 
-  Future<void> _logUnhandled(String kind, String userText, [String? reason]) async {
-    if (chatStorage == ChatStorage.none) return;
-    await credits.log({
-        'at': _now().toUtc().toIso8601String(),
-        'kind': kind,
+  /// Records a request that failed or could not be handled (kind: declined | error |
+  /// too_many_steps). At the error level these are the only events kept long.
+  void _logUnhandled(String kind, String userText, [String? reason]) => _event(kind, {
         'text': userText.length > 100 ? userText.substring(0, 100) : userText,
         if (reason != null) 'reason': reason.length > 100 ? reason.substring(0, 100) : reason,
         if (_toolsThisPrompt.isNotEmpty) 'tools': List<String>.from(_toolsThisPrompt),
       });
-  }
 
   Future<void> _run(String userText, int afterUser) async {
     final deadline = _now().add(Duration(seconds: config.promptTimeoutSeconds));
@@ -161,13 +211,13 @@ class AssistantController extends ChangeNotifier {
       if (_now().isAfter(deadline)) {
         _truncate(afterUser);
         _say('That is taking too long. Try a simpler question.');
-        await _logUnhandled('error', userText, 'prompt_timeout');
+        _logUnhandled('error', userText, 'prompt_timeout');
         return;
       }
       if (calls >= config.maxCallsPerPrompt) {
         _truncate(afterUser);
         _say('That needs too many steps. Try a narrower question.');
-        await _logUnhandled('too_many_steps', userText);
+        _logUnhandled('too_many_steps', userText);
         return;
       }
 
@@ -209,7 +259,7 @@ class AssistantController extends ChangeNotifier {
         llm.cancel();
         _truncate(afterUser);
         _say('That took too long. Please try again.');
-        await _logUnhandled('error', userText, 'call_timeout');
+        _logUnhandled('error', userText, 'call_timeout');
         return;
       } catch (e) {
         _truncate(afterUser);
@@ -217,8 +267,12 @@ class AssistantController extends ChangeNotifier {
           _say('Stopped.');
           return;
         }
+        if (_interrupted) {
+          _say('That was interrupted while the app was in the background. Please ask again.');
+          return;
+        }
         _say("I couldn't reach the AI service. Please try again in a moment.");
-        await _logUnhandled('error', userText, e.toString());
+        _logUnhandled('error', userText, e.toString());
         return;
       }
       if (_stopped) {
@@ -252,7 +306,7 @@ class AssistantController extends ChangeNotifier {
 
   Future<Map<String, dynamic>> _execute(ToolCall call, String userText) async {
     if (call.name == kCannotHelp) {
-      await _logUnhandled('declined', userText, call.args['reason']?.toString());
+      _logUnhandled('declined', userText, call.args['reason']?.toString());
       return {'ok': true, 'note': 'Tell the owner briefly what you can do instead.'};
     }
     final action = _actions[call.name];

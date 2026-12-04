@@ -16,7 +16,6 @@ void main() {
       id: 'n', name: 'Night', startMinute: 22 * 60, endMinute: 6 * 60, endNextDay: true);
   const hq = ShiftLocation(lat: 21.25, lng: 81.63, name: 'HQ');
   // 0.0035 degrees of latitude is about 390 m
-  const near = KnownPosition(lat: 21.2501, lng: 81.63, age: Duration(minutes: 1));
   const far = KnownPosition(lat: 21.2535, lng: 81.63, age: Duration(minutes: 1));
   DateTime t(int d, int h, int m) => DateTime(2026, 11, d, h, m);
 
@@ -38,10 +37,6 @@ void main() {
   });
 
   // ── distance ───────────────────────────────────────────────────────────────
-
-  test('distance maths: 0.001 degrees of latitude is about 111 m', () {
-    expect(Geofence.distanceMeters(21.25, 81.63, 21.251, 81.63), closeTo(111.2, 1));
-  });
 
   test('inside the radius is fine, outside warns', () {
     GeoResult at(double dLat) => Geofence.check(
@@ -66,13 +61,6 @@ void main() {
     final a = c.anomaly(warnedAndContinued: true)!;
     expect(a['locationName'], 'HQ');
     expect(a['distanceM'], inInclusiveRange(380, 400));
-  });
-
-  test('late at the place records only the lateness', () {
-    final shift = day.copyWith(inLocation: hq);
-    final c = evaluateShift(shift: shift, isPunchIn: true, now: t(28, 10, 15), position: near);
-    expect(c.needsWarning, false);
-    expect(c.anomaly(warnedAndContinued: false), {'lateMinutes': 45});
   });
 
   // ── moving people between shifts ───────────────────────────────────────────

@@ -12,8 +12,8 @@ ResourceDef attendanceResource(AssistantData data) {
     ActionDef(
       name: 'history',
       params: const {
-        'memberId': ParamDef(ParamType.string),
-        'month': ParamDef(ParamType.string, required: false),
+        'memberId': ParamSpec(ParamType.string),
+        'month': ParamSpec(ParamType.string, required: false),
       },
       run: (a) async {
         final month = (a['month'] ?? '').toString();

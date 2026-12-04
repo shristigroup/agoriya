@@ -23,6 +23,7 @@ abstract class AssistantData {
   Future<void> deleteShift(String id);
   Future<void> assignUsers(String shiftId, List<String> userIds);
   Future<void> removeUsers(String shiftId, List<String> userIds);
+  Future<void> retryReminders(String shiftId);
   Future<List<PlaceResult>> searchPlaces(String query);
 
   /// Deletes a member's account and all their data (irreversible). Throws
@@ -68,6 +69,9 @@ class FirestoreAssistantData implements AssistantData {
   @override
   Future<void> removeUsers(String shiftId, List<String> userIds) =>
       _shifts.removeUsers(_code, shiftId, userIds);
+
+  @override
+  Future<void> retryReminders(String shiftId) => _shifts.retryReminders(_code, shiftId);
 
   @override
   Future<void> deleteMember(String memberId) =>

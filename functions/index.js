@@ -823,7 +823,7 @@ exports.deleteMyAccount = onRequest(
       // Their saved assistant chats and credit counts, and their place on a shift.
       // Best effort: the account itself is already gone.
       try {
-        await db.recursiveDelete(db.collection("AssistantLog").doc(targetId));
+        await db.recursiveDelete(db.collection("AssistantLogs").doc(targetId));
         if (target.code) {
           const onShift = await db.collection(`Codes/${target.code}/Shifts`)
             .where("userIds", "array-contains", targetId).get();
@@ -1120,8 +1120,13 @@ const SHIFT_QUEUE = "locations/asia-south1/functions/shiftReminder";
 const enqueueShiftTask = (payload, opts) =>
   getFunctions().taskQueue(SHIFT_QUEUE).enqueue(payload, opts);
 
+const notifyOwner = shiftJobs.makeOwnerNotice(db, sendNotification);
+
 const queueShiftTasks = (code, shiftId, shift, now) =>
-  shiftJobs.queueShiftTasks({ enqueue: enqueueShiftTask, code, shiftId, shift, now });
+  shiftJobs.queueShiftTasks({
+    enqueue: enqueueShiftTask, code, shiftId, shift, now,
+    onError: (err) => notifyOwner({ code, shift, err, now }),
+  });
 
 exports.scheduleShiftTasks = onSchedule(
   { schedule: "0 0 * * *", timeZone: "UTC", region: "asia-south1" },
@@ -1144,7 +1149,7 @@ exports.onShiftWrite = onDocumentWritten(
     const after = event.data.after.data();
     const before = event.data.before.exists ? event.data.before.data() : null;
     const unchanged = before &&
-      ["startMinute", "endMinute", "endNextDay", "timezone"].every((k) => before[k] === after[k]);
+      ["startMinute", "endMinute", "endNextDay", "timezone", "retryAt"].every((k) => before[k] === after[k]);
     if (unchanged) return;
     await queueShiftTasks(event.params.code, event.params.shiftId, after, new Date());
   }

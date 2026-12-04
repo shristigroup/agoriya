@@ -30,8 +30,7 @@ class ShiftLocation {
       };
 }
 
-/// A shift: Codes/{code}/Shifts/{id}. Times are minutes after midnight, India
-/// time. A shift may have times, a location, or both. [outLocation] null means
+/// A shift: Codes/{code}/Shifts/{id}. Times are minutes after midnight in [timezone]. A shift may have times, a location, or both. [outLocation] null means
 /// "same place as punch-in".
 class ShiftModel {
   static const int defaultRadiusM = 100;
@@ -114,7 +113,6 @@ class ShiftModel {
     List<String>? userIds,
     bool clearTimes = false,
     bool clearOutLocation = false,
-    bool clearLocation = false,
   }) =>
       ShiftModel(
         id: id,
@@ -123,10 +121,8 @@ class ShiftModel {
         startMinute: clearTimes ? null : (startMinute ?? this.startMinute),
         endMinute: clearTimes ? null : (endMinute ?? this.endMinute),
         endNextDay: clearTimes ? false : (endNextDay ?? this.endNextDay),
-        inLocation: clearLocation ? null : (inLocation ?? this.inLocation),
-        outLocation: (clearLocation || clearOutLocation)
-            ? null
-            : (outLocation ?? this.outLocation),
+        inLocation: inLocation ?? this.inLocation,
+        outLocation: clearOutLocation ? null : (outLocation ?? this.outLocation),
         radiusM: radiusM ?? this.radiusM,
         userIds: userIds ?? this.userIds,
       );

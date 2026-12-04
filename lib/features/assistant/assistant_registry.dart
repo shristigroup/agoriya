@@ -28,7 +28,8 @@ BuiltAssistant buildAssistant(List<ResourceDef> resources, AssistantTexts texts)
         description: at.description,
         params: {
           for (final e in a.params.entries)
-            e.key: ParamSpec(e.value.type, at.params[e.key] ?? '', required: e.value.required),
+            e.key: ParamSpec(e.value.type,
+                description: at.params[e.key] ?? '', required: e.value.required),
         },
         run: a.run,
       ));

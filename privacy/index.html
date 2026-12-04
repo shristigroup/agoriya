@@ -218,13 +218,15 @@
         </p>
         <p>
           <strong>Chat storage.</strong> Each user has a setting called
-          <em>chat storage</em> with three levels. <strong>verbose</strong> (the
-          default) saves your messages, the assistant's replies, and the actions it
-          ran and their results, so problems you report can be looked into.
-          <strong>error</strong> saves only requests that failed or that the
-          assistant could not handle. <strong>none</strong> saves nothing from your
-          chats. Saved chats can be read only by the TrackFolks administrator, not by
-          your manager or other members, and are deleted after 90 days. The assistant
+          <em>chat storage</em> with three levels. Whatever the level, the
+          day's chat is kept so it is still there when you reopen the assistant, and
+          is deleted automatically within about two days. <strong>verbose</strong>
+          (the default) keeps your messages, the assistant's replies, and the actions
+          it ran and their results for 90 days, so problems you report can be looked
+          into. <strong>error</strong> keeps for 90 days only requests that failed or
+          that the assistant could not handle. <strong>none</strong> keeps nothing
+          beyond that day. Saved chats can be read only by you and the TrackFolks
+          administrator, not by your manager or other members. The assistant
           tells you your current level when you open it. You can change it at any
           time by asking the assistant, for example &ldquo;change chat storage to
           none&rdquo;, or by emailing us. A count of how much you used the assistant
@@ -310,8 +312,9 @@
           to delete your account and data at any time.
         </p>
         <p>
-          Saved AI assistant chats (when chat storage is verbose or error) are kept
-          for 90 days and then deleted automatically.
+          AI assistant chats are kept for about a day, or for 90 days if chat storage
+          is verbose (everything) or error (failed requests only), and then deleted
+          automatically.
         </p>
       </section>
 

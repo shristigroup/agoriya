@@ -1,8 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'utc_date.dart';
 
-/// Today's AI credits (one per model call) and the log of requests the
-/// assistant could not handle. Stored at AssistantLog/{userId}/Dates/{day};
+/// Today's AI credits (one per model call), stored at
+/// AssistantLogs/{userId}/Dates/{day};
 /// Firestore rules enforce the limit, so this is only the friendly layer.
 abstract class CreditStore {
   Future<int> usedToday();
@@ -11,8 +11,6 @@ abstract class CreditStore {
   /// credits are all gone.
   Future<bool> tryUse(int limit);
 
-  /// Adds a log entry (kind: declined | error | too_many_steps).
-  Future<void> log(Map<String, dynamic> entry);
 }
 
 class FirestoreCreditStore implements CreditStore {
@@ -26,7 +24,7 @@ class FirestoreCreditStore implements CreditStore {
         _now = now ?? DateTime.now;
 
   DocumentReference<Map<String, dynamic>> get _doc => _db
-      .collection('AssistantLog')
+      .collection('AssistantLogs')
       .doc(userId)
       .collection('Dates')
       .doc(utcDateString(_now()));
@@ -45,24 +43,8 @@ class FirestoreCreditStore implements CreditStore {
         if (snap.exists) {
           tx.update(_doc, {'credits': used + 1});
         } else {
-          tx.set(_doc, {'credits': 1, 'entries': <Object>[]});
+          tx.set(_doc, {'credits': 1});
         }
         return true;
       });
-
-  @override
-  Future<void> log(Map<String, dynamic> entry) async {
-    try {
-      await _db.runTransaction((tx) async {
-        final snap = await tx.get(_doc);
-        if (snap.exists) {
-          tx.update(_doc, {'entries': FieldValue.arrayUnion([entry])});
-        } else {
-          tx.set(_doc, {'credits': 0, 'entries': [entry]});
-        }
-      });
-    } catch (_) {
-      // Logging is best effort and must never break the chat.
-    }
-  }
 }

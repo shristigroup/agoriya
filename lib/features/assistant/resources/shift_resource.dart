@@ -75,7 +75,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
     return null;
   }
 
-  const str = ParamDef(ParamType.string, required: false);
+  const str = ParamSpec(ParamType.string, required: false);
 
   return ResourceDef('shift', [
     ActionDef(
@@ -89,7 +89,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
     ),
     ActionDef(
       name: 'find_place',
-      params: const {'query': ParamDef(ParamType.string)},
+      params: const {'query': ParamSpec(ParamType.string)},
       run: (a) async {
         final q = (a['query'] ?? '').toString().trim();
         if (q.isEmpty) return const ActionOutcome.error('query is required');
@@ -115,15 +115,15 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
     ActionDef(
       name: 'create',
       params: const {
-        'name': ParamDef(ParamType.string),
+        'name': ParamSpec(ParamType.string),
         'timezone': str,
         'start': str,
         'end': str,
-        'endsNextDay': ParamDef(ParamType.boolean, required: false),
+        'endsNextDay': ParamSpec(ParamType.boolean, required: false),
         'inPlaceId': str,
         'outPlaceId': str,
-        'radiusM': ParamDef(ParamType.integer, required: false),
-        'memberIds': ParamDef(ParamType.stringList, required: false),
+        'radiusM': ParamSpec(ParamType.integer, required: false),
+        'memberIds': ParamSpec(ParamType.stringList, required: false),
       },
       run: (a) async {
         final name = (a['name'] ?? '').toString().trim();
@@ -210,17 +210,17 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
     ActionDef(
       name: 'edit',
       params: const {
-        'shiftId': ParamDef(ParamType.string),
+        'shiftId': ParamSpec(ParamType.string),
         'name': str,
         'timezone': str,
         'start': str,
         'end': str,
-        'endsNextDay': ParamDef(ParamType.boolean, required: false),
-        'clearTimes': ParamDef(ParamType.boolean, required: false),
+        'endsNextDay': ParamSpec(ParamType.boolean, required: false),
+        'clearTimes': ParamSpec(ParamType.boolean, required: false),
         'inPlaceId': str,
         'outPlaceId': str,
-        'sameOutPlace': ParamDef(ParamType.boolean, required: false),
-        'radiusM': ParamDef(ParamType.integer, required: false),
+        'sameOutPlace': ParamSpec(ParamType.boolean, required: false),
+        'radiusM': ParamSpec(ParamType.integer, required: false),
       },
       run: (a) async {
         final shifts = await data.shifts();
@@ -292,8 +292,27 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
       },
     ),
     ActionDef(
+      name: 'retry_reminders',
+      params: const {'shiftId': ParamSpec(ParamType.string)},
+      run: (a) async {
+        final s = (await data.shifts()).where((x) => x.id == a['shiftId']).firstOrNull;
+        if (s == null) return const ActionOutcome.error('No such shift. Use shift_list.');
+        if (!s.hasTimes) {
+          return ActionOutcome.data({'note': '"${s.name}" has no times, so it has no reminders.'});
+        }
+        return ActionOutcome.proposal(Proposal(
+          title: 'Schedule reminders again for "${s.name}"',
+          lines: ['Nothing about the shift changes'],
+          apply: () async {
+            await data.retryReminders(s.id);
+            return 'Asked the server to schedule reminders for "${s.name}" again.';
+          },
+        ));
+      },
+    ),
+    ActionDef(
       name: 'delete',
-      params: const {'shiftId': ParamDef(ParamType.string)},
+      params: const {'shiftId': ParamSpec(ParamType.string)},
       run: (a) async {
         final s = (await data.shifts()).where((x) => x.id == a['shiftId']).firstOrNull;
         if (s == null) return const ActionOutcome.error('No such shift. Use shift_list.');
@@ -310,8 +329,8 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
     ActionDef(
       name: 'add_members',
       params: const {
-        'shiftId': ParamDef(ParamType.string),
-        'memberIds': ParamDef(ParamType.stringList),
+        'shiftId': ParamSpec(ParamType.string),
+        'memberIds': ParamSpec(ParamType.stringList),
       },
       run: (a) async {
         final shifts = await data.shifts();
@@ -349,8 +368,8 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
     ActionDef(
       name: 'remove_members',
       params: const {
-        'shiftId': ParamDef(ParamType.string),
-        'memberIds': ParamDef(ParamType.stringList),
+        'shiftId': ParamSpec(ParamType.string),
+        'memberIds': ParamSpec(ParamType.stringList),
       },
       run: (a) async {
         final target = (await data.shifts()).where((x) => x.id == a['shiftId']).firstOrNull;

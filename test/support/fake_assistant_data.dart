@@ -40,6 +40,8 @@ class FakeData implements AssistantData {
   Future<void> removeUsers(String shiftId, List<String> ids) async =>
       calls.add('remove:$shiftId:${ids.join(',')}');
   @override
+  Future<void> retryReminders(String shiftId) async => calls.add('retry:$shiftId');
+  @override
   Future<void> deleteMember(String id) async {
     if (deleteHasReports) throw AccountHasReportsException();
     calls.add('delete-member:$id');

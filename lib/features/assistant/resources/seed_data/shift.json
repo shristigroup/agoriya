@@ -1,5 +1,5 @@
 {
-  "explanation": "A shift is a working-hours and/or place rule for a group of people. It can have a start and end time (on a clock in the shift's own timezone; a night shift can end the next day), a punch-in place, an optional different punch-out place, and a radius (100 m unless set). Each person is on at most one shift.\nReminders: if a shift has times, people on it who have not punched in get a notification when the shift starts, and people still punched in get one about 10 minutes before it ends. Tapping the notification opens punch in or punch out.\nPlace check: if a shift has a place, anyone who punches in or out farther than the radius from it (judged from the phone's last known location, if it is recent) sees a warning with \"Open Google Maps\" and \"Continue\". If they continue, their manager is told and the day shows in red in their History.\nLate and early: punching in more than 10 minutes after the start, or out more than 10 minutes before the end, is also flagged to the manager and shown in red in History. This is judged only when the person's phone is in the shift's timezone.\nA shift with only a place and no times sends no reminders but still checks the place.\nNothing changes until the owner taps Confirm on the card.",
+  "explanation": "A shift is a working-hours and/or place rule for a group of people. It can have a start and end time (on a clock in the shift's own timezone; a night shift can end the next day), a punch-in place, an optional different punch-out place, and a radius (100 m unless set). Each person is on at most one shift.\nReminders: if a shift has times, people on it who have not punched in get a notification when the shift starts, and people still punched in get one 5 minutes after it ends. Tapping the notification opens punch in or punch out.\nPlace check: if a shift has a place, anyone who punches in or out farther than the radius from it (judged from the phone's last known location, if it is recent) sees a warning with \"Open Google Maps\" and \"Continue\". If they continue, their manager is told and the day shows in red in their History.\nLate and early: punching in more than 10 minutes after the start, or out more than 10 minutes before the end, is also flagged to the manager and shown in red in History. This is judged only when the person's phone is in the shift's timezone.\nA shift with only a place and no times sends no reminders but still checks the place.\nIf a notice says reminders could not be scheduled, the server's task queue refused them (often a temporary problem). Use shift_retry_reminders to try again; if the same notice comes back, tell the owner to contact support.\nNothing changes until the owner taps Confirm on the card.",
   "actions": {
     "list": {
       "description": "List all shifts with their times, timezone, places and the people on each."
@@ -11,7 +11,7 @@
       }
     },
     "create": {
-      "description": "Propose a new shift. Only the name is required: a shift may have times, places, or both, and people to put on it. Once the owner confirms, people on a shift with times get a reminder when it starts (if they have not punched in) and shortly before it ends (if still punched in), and anyone punching in or out far from its place is warned.",
+      "description": "Propose a new shift. Only the name is required: a shift may have times, places, or both, and people to put on it. Once the owner confirms, people on a shift with times get a reminder when it starts (if they have not punched in) and 5 minutes after it ends (if still punched in), and anyone punching in or out far from its place is warned.",
       "params": {
         "name": "Shift name, for example Morning.",
         "timezone": "IANA timezone the shift times are in, for example Asia/Kolkata. Leave empty for the owner's own timezone; set it when the owner says the team is somewhere else.",
@@ -38,6 +38,12 @@
         "outPlaceId": "placeId from shift_find_place for a different punch-out place.",
         "sameOutPlace": "True to make punch-out the same place as punch-in.",
         "radiusM": "New radius in metres."
+      }
+    },
+    "retry_reminders": {
+      "description": "Propose scheduling a shift's reminders again, for when a notice said they could not be scheduled. Changes nothing about the shift.",
+      "params": {
+        "shiftId": "Shift id from shift_list."
       }
     },
     "delete": {

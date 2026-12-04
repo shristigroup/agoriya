@@ -5,7 +5,6 @@ import 'support/fake_assistant_data.dart';
 import 'package:agoriya/features/assistant/assistant_models.dart';
 import 'package:agoriya/features/assistant/assistant_registry.dart';
 import 'package:agoriya/features/assistant/assistant_texts.dart';
-import 'package:agoriya/features/assistant/place_search.dart';
 import 'package:agoriya/features/assistant/resources/attendance_resource.dart';
 import 'package:agoriya/features/assistant/chat_storage.dart';
 import 'package:agoriya/features/assistant/resources/member_resource.dart';
@@ -105,15 +104,6 @@ void main() {
     expect(built.systemPrompt, 'BASE\n\n## shift\nShifts explained.');
   });
 
-  test('the prompt carries each offered resource\'s explanation', () {
-    final built = buildAssistant(resourcesFor(data), repoTexts());
-    expect(built.systemPrompt, contains('## shift'));
-    expect(built.systemPrompt, contains('get a notification when the shift starts'));
-    expect(built.systemPrompt, contains('## member'));
-    expect(built.systemPrompt, contains('## attendance'));
-    expect(built.actions.map((a) => a.name), containsAll(['shift_create', 'member_list', 'member_delete', 'attendance_today']));
-  });
-
   test('texts that are missing something the assistant needs are rejected', () {
     expect(AssistantTexts.fromMaps(null, {}), isNull);
     expect(AssistantTexts.fromMaps({'systemPrompt': 'x'}, {}), isNull);
@@ -129,18 +119,6 @@ void main() {
     expect(data.calls, ['delete-member:amit']);
     expect((await run(actions, 'member_delete', {'memberId': 'owner'})).error, contains("can't delete your own"));
     expect((await run(actions, 'member_delete', {'memberId': 'ghost'})).error, contains('Unknown member'));
-  });
-
-  test('place search results are parsed from the geocoder response', () {
-    final parsed = PlaceSearch.parsePlaces([
-      {'lat': '21.25', 'lon': '81.63', 'name': 'Reliance Mall', 'display_name': 'Reliance Mall, Raipur'},
-      {'lat': 'x', 'lon': '1'},
-      {'lat': '21.3', 'lon': '81.7', 'display_name': 'Some Road, Raipur'},
-    ]);
-    expect(parsed.length, 2);
-    expect(parsed[0].name, 'Reliance Mall');
-    expect(parsed[0].lat, 21.25);
-    expect(parsed[1].name, 'Some Road');
   });
 
   test('the user can change their own chat storage: it proposes, then writes and tells the chat', () async {

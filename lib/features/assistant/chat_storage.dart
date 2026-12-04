@@ -1,10 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-/// What is saved of a user's chats with the assistant (Users/{id}.chat_storage):
-/// verbose saves everything (the default when the field is missing), error only
-/// requests that failed or could not be handled, none saves nothing. The admin
-/// can set it in Firestore; the user changes it by asking the assistant. The
-/// Firestore rules enforce it (see firestore.rules, chatStorage).
+/// How long the user lets their assistant chats be kept (AssistantLogs/{id}.chat_storage).
+/// Today's chat is always kept, so it can continue; after that:
+///  - verbose (the default when unset): everything for 90 days;
+///  - error: only failed or declined requests, for 90 days;
+///  - none: nothing.
+/// The admin can set it in Firestore; the user changes it by asking the assistant.
+/// The Firestore rules enforce the expiry (see firestore.rules, Messages).
 enum ChatStorage {
   verbose,
   error,
@@ -30,7 +32,7 @@ class FirestoreChatStorageSettings implements ChatStorageSettings {
   @override
   Future<ChatStorage> read() async {
     try {
-      final snap = await _db.collection('Users').doc(userId).get();
+      final snap = await _db.collection('AssistantLogs').doc(userId).get();
       return ChatStorage.parse(snap.data()?['chat_storage']);
     } catch (_) {
       return ChatStorage.verbose;
@@ -39,5 +41,8 @@ class FirestoreChatStorageSettings implements ChatStorageSettings {
 
   @override
   Future<void> write(ChatStorage level) =>
-      _db.collection('Users').doc(userId).update({'chat_storage': level.name});
+      _db
+          .collection('AssistantLogs')
+          .doc(userId)
+          .set({'chat_storage': level.name}, SetOptions(merge: true));
 }

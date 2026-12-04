@@ -9,8 +9,8 @@
 // shift is created). A shift with no times (location only) sends no reminders.
 
 const DEFAULT_TIMEZONE = "Asia/Kolkata"; // a shift saved without a (valid) timezone
-// The punch-out reminder goes this long BEFORE the shift ends.
-const OUT_LEAD_MINUTES = 10;
+// The punch-out reminder goes this long AFTER the shift ends, to whoever is still punched in.
+const OUT_DELAY_MINUTES = 5;
 // A reminder that is already this late (scheduler outage, a shift edited just
 // after its time) is no use any more and is skipped.
 const MAX_LATE_MS = 60 * 60 * 1000;
@@ -83,7 +83,7 @@ function reminderTimes(shift, dateStr) {
   if (isMinute(shift.endMinute)) {
     const endDay = shift.endNextDay ? addDays(dateStr, 1) : dateStr;
     times.out = new Date(
-      atMinute(endDay, shift.endMinute, tz).getTime() - OUT_LEAD_MINUTES * 60000);
+      atMinute(endDay, shift.endMinute, tz).getTime() + OUT_DELAY_MINUTES * 60000);
   }
   return times;
 }
@@ -135,7 +135,7 @@ function anomalyText(a) {
 }
 
 module.exports = {
-  DEFAULT_TIMEZONE, OUT_LEAD_MINUTES, MAX_LATE_MS, HORIZON_MS,
+  DEFAULT_TIMEZONE, OUT_DELAY_MINUTES, MAX_LATE_MS, HORIZON_MS,
   isValidTimeZone, shiftTimezone, zonedDateString, addDays, atMinute,
   reminderTimes, dueTasks, isStale, anomalyText,
 };

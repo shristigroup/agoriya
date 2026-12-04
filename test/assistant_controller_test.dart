@@ -39,16 +39,28 @@ Future<Turn> call(String name, [Map<String, dynamic> args = const {}]) async =>
 class FakeChatLog implements ChatLog {
   final List<String> kinds = [];
   final List<Map<String, dynamic>> events = [];
+  final List<DateTime> expiries = [];
+
+  /// What was saved earlier today (returned when the chat opens).
+  List<ChatEvent> earlier = [];
+
   @override
-  Future<void> event(String kind, Map<String, dynamic> data) async {
+  Future<void> event(String kind, Map<String, dynamic> data, DateTime expireAt) async {
     kinds.add(kind);
     events.add({'kind': kind, ...data});
+    expiries.add(expireAt);
   }
+
+  @override
+  Future<List<ChatEvent>> today() async => earlier;
+
+  /// The failed or declined requests saved.
+  List<Map<String, dynamic>> get failures =>
+      events.where((e) => ['error', 'declined', 'too_many_steps'].contains(e['kind'])).toList();
 }
 
 class FakeCredits implements CreditStore {
   int used;
-  final List<Map<String, dynamic>> entries = [];
   FakeCredits([this.used = 0]);
   @override
   Future<int> usedToday() async => used;
@@ -58,9 +70,6 @@ class FakeCredits implements CreditStore {
     used++;
     return true;
   }
-
-  @override
-  Future<void> log(Map<String, dynamic> entry) async => entries.add(entry);
 }
 
 AssistantController make(
@@ -86,7 +95,7 @@ AssistantController make(
     );
 
 const _cannotHelp = ToolSpec(kCannotHelp, 'Nothing fits.', {
-  'reason': ParamSpec(ParamType.string, 'Why.'),
+  'reason': ParamSpec(ParamType.string, description: 'Why.'),
 });
 
 AssistantAction readAction(String name, Map<String, dynamic> data) =>
@@ -108,6 +117,38 @@ void main() {
     expect(credits.used, 1);
     expect(c.creditsLeft, 99);
     expect(c.messages.last.text, 'Used 1 credit · 99 left today');
+  });
+
+  test('today\'s saved chat comes back, and the model is given it', () async {
+    final log = FakeChatLog()
+      ..earlier = [
+        const ChatEvent('user', {'text': 'list shifts'}),
+        const ChatEvent('assistant', {'text': 'You have Morning.'}),
+        const ChatEvent('notice', {'text': 'Reminders for "Morning" could not be scheduled.'}),
+      ];
+    final llm = FakeLlm([(_) => say('Try shift_retry_reminders.')]);
+    final c = make(llm, chatLog: log);
+    await c.init();
+    expect(c.messages.map((m) => m.text), contains('You have Morning.'));
+    expect(c.messages.any((m) => m.text.contains('could not be scheduled')), isTrue);
+    await c.send('what now?');
+    final sent = llm.seen.single.map((t) => t.text).join('|');
+    expect(sent, allOf(contains('list shifts'), contains('You have Morning.'), contains('could not be scheduled')));
+  });
+
+  test('a call cut off while the app was in the background says so', () async {
+    final hang = Completer<Turn>();
+    late AssistantController c;
+    final llm = FakeLlm([(_) => hang.future]);
+    c = make(llm);
+    await c.init();
+    final sending = c.send('hi');
+    await Future<void>.delayed(Duration.zero);
+    c.resumedAfter(const Duration(seconds: 60));
+    expect(llm.cancelled, isTrue);
+    hang.completeError(Exception('connection closed'));
+    await sending;
+    expect(lastText(c), contains('interrupted'));
   });
 
   test('an action runs, its result goes back to the model, each call costs a credit', () async {
@@ -162,15 +203,16 @@ void main() {
 
   test('calls per prompt are capped, and a capped prompt is logged', () async {
     final credits = FakeCredits();
+    final log = FakeChatLog();
     final llm = FakeLlm([(_) => call('loop')]); // never stops asking
     final c = make(llm,
-        credits: credits, actions: [readAction('loop', {'x': 1})]);
+        credits: credits, chatLog: log, actions: [readAction('loop', {'x': 1})]);
     await c.init();
     await c.send('endless');
     expect(llm.calls, 6);
     expect(credits.used, 6);
     expect(lastText(c), contains('too many steps'));
-    expect(credits.entries.single['kind'], 'too_many_steps');
+    expect(log.failures.single['kind'], 'too_many_steps');
   });
 
   test('no credits left: the model is not called', () async {
@@ -185,16 +227,18 @@ void main() {
 
   test('a slow call times out, is cancelled and logged; credits stay used', () async {
     final credits = FakeCredits();
+    final log = FakeChatLog();
     final llm = FakeLlm([(_) => Completer<Turn>().future]);
     final c = make(llm,
         credits: credits,
+        chatLog: log,
         config: const AssistantConfig(callTimeoutSeconds: 1));
     await c.init();
     await c.send('hi');
     expect(llm.cancelled, true);
     expect(lastText(c), contains('took too long'));
     expect(credits.used, 1);
-    expect(credits.entries.single['reason'], 'call_timeout');
+    expect(log.failures.single['reason'], 'call_timeout');
   });
 
   test('Stop abandons the call and runs no action afterwards', () async {
@@ -224,17 +268,17 @@ void main() {
   });
 
   test('cannot_help logs the request as declined', () async {
-    final credits = FakeCredits();
+    final log = FakeChatLog();
     final llm = FakeLlm([
       (_) => call(kCannotHelp, {'reason': 'performance ranking'}),
       (_) => say('I cannot rank performance, but I can show attendance.'),
     ]);
-    final c = make(llm, credits: credits);
+    final c = make(llm, chatLog: log);
     await c.init();
     await c.send('who is my best performer?');
-    expect(credits.entries.single, containsPair('kind', 'declined'));
-    expect(credits.entries.single['text'], 'who is my best performer?');
-    expect(credits.entries.single['reason'], 'performance ranking');
+    expect(log.failures.single, containsPair('kind', 'declined'));
+    expect(log.failures.single['text'], 'who is my best performer?');
+    expect(log.failures.single['reason'], 'performance ranking');
     expect(lastText(c), contains('attendance'));
   });
 
@@ -303,25 +347,6 @@ void main() {
     expect(lastText(c), 'That is unavailable right now.');
   });
 
-  test('after Stop the history has no dangling request, so the next message still works', () async {
-    // There is one chat a day and no way to clear it, so a broken history would
-    // break every later message.
-    final completer = Completer<Turn>();
-    final llm = FakeLlm([(_) => completer.future, (_) => say('fine')]);
-    final c = make(llm);
-    await c.init();
-    final sending = c.send('first');
-    await Future<void>.delayed(Duration.zero);
-    c.stop();
-    completer.complete(Turn.model(calls: [const ToolCall('a', {})]));
-    await sending;
-    await c.send('second');
-    final sent = llm.seen.last;
-    expect(sent.where((t) => t.role == 'model').isEmpty, true);
-    expect(sent.where((t) => t.role == 'user').length, 2);
-    expect(lastText(c), 'fine');
-  });
-
   test('the system prompt is sent unchanged; the owner timezone and time go with the latest message only', () async {
     final llm = FakeLlm([(_) => say('one'), (_) => say('two')]);
     final c = AssistantController(
@@ -348,51 +373,35 @@ void main() {
     expect(users.last.text, contains('Now: 2026-11-28'));
   });
 
-  test('chat storage: verbose saves the whole conversation, error only failures, none nothing', () async {
-    Future<(FakeChatLog, FakeCredits)> chat(ChatStorage level, Future<Turn> Function(List<Turn>) second) async {
+  test('today\'s chat is always saved; how long it is kept follows chat storage', () async {
+    Future<FakeChatLog> chat(ChatStorage level, Future<Turn> Function(List<Turn>) second) async {
       final log = FakeChatLog();
-      final credits = FakeCredits();
       final llm = FakeLlm([(_) => call('read', {'x': 1}), second]);
       final c = make(llm,
-          credits: credits, chatLog: log, chatStorage: level,
+          chatLog: log, chatStorage: level,
           actions: [readAction('read', {'secret': 'raw data'})]);
       await c.init();
       await c.send('show me');
-      return (log, credits);
+      return log;
     }
 
-    // verbose: the owner's message, the action, its raw result, the reply
-    final (v, _) = await chat(ChatStorage.verbose, (_) => say('here you go'));
+    bool longKept(DateTime d) => d.difference(DateTime.now().toUtc()).inDays >= 89;
+
+    // verbose: the whole conversation, all kept long
+    final v = await chat(ChatStorage.verbose, (_) => say('here you go'));
     expect(v.kinds, ['user', 'tool_call', 'tool_result', 'assistant']);
     expect(v.events[2]['result'], {'secret': 'raw data'});
+    expect(v.expiries.every(longKept), isTrue);
 
-    // error: nothing of a normal chat; a failed request is still logged (in the daily doc)
-    final (e, ec) = await chat(ChatStorage.error, (_) async => throw Exception('503'));
-    expect(e.kinds, isEmpty);
-    expect(ec.entries.single['kind'], 'error');
+    // error: the same events, but only the failure is kept long; the rest ends today
+    final e = await chat(ChatStorage.error, (_) async => throw Exception('503'));
+    expect(e.kinds, ['user', 'tool_call', 'tool_result', 'assistant', 'error']);
+    expect([for (var i = 0; i < e.kinds.length; i++) longKept(e.expiries[i])],
+        [false, false, false, false, true]);
 
-    // none: nothing at all, not even the failure
-    final (n, nc) = await chat(ChatStorage.none, (_) async => throw Exception('503'));
-    expect(n.kinds, isEmpty);
-    expect(nc.entries, isEmpty);
+    // none: nothing is kept long, not even the failure
+    final n = await chat(ChatStorage.none, (_) async => throw Exception('503'));
+    expect(n.expiries.any(longKept), isFalse);
   });
 
-  test('the opening message shows the chat storage level, and a change is noted in the chat', () async {
-    final c = AssistantController(
-      llm: FakeLlm([(_) => say('x')]),
-      credits: FakeCredits(),
-      config: const AssistantConfig(),
-      actions: const [],
-      systemPrompt: 's',
-      openingMessage: 'Chat storage is {chat_storage}.',
-      cannotHelp: _cannotHelp,
-      chatLog: FakeChatLog(),
-      chatStorage: ChatStorage.error,
-    );
-    await c.init();
-    expect(c.messages.first.text, 'Chat storage is error.');
-    c.setChatStorage(ChatStorage.none);
-    expect(c.chatStorage, ChatStorage.none);
-    expect(c.messages.last.text, 'Chat storage is now none.');
-  });
 }

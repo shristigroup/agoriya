@@ -16,7 +16,7 @@ ResourceDef privacyResource(
     ),
     ActionDef(
       name: 'set_chat_storage',
-      params: const {'level': ParamDef(ParamType.string)},
+      params: const {'level': ParamSpec(ParamType.string)},
       run: (a) async {
         final wanted = ChatStorage.values.where((e) => e.name == a['level']).firstOrNull;
         if (wanted == null) {

@@ -6,7 +6,7 @@ const shifts = require("./shifts");
 
 // Queue the reminders due soon for this shift (see shifts.dueTasks).
 // `enqueue(payload, { scheduleTime, id })` is the Cloud Tasks call.
-async function queueShiftTasks({ enqueue, code, shiftId, shift, now, log = console }) {
+async function queueShiftTasks({ enqueue, code, shiftId, shift, now, log = console, onError }) {
   let queued = 0;
   for (const t of shifts.dueTasks(shift, now)) {
     try {
@@ -23,6 +23,7 @@ async function queueShiftTasks({ enqueue, code, shiftId, shift, now, log = conso
     } catch (err) {
       if (!/already exists|task-already-exists/i.test(`${err.code} ${err.message}`)) {
         log.error(`[shifts] could not queue ${t.kind} for ${code}/${shiftId}:`, err.message);
+        if (onError) await onError(err).catch(() => {});
       }
     }
   }
@@ -50,6 +51,46 @@ function makeShiftData(db) {
   };
 }
 
+// Tells a code's owner that reminders could not be scheduled: a notice in their
+// assistant chat for today (shown when they open it, and given to the assistant as
+// context), plus a push that opens the chat. The notice has a fixed id per code per
+// day, so a failing nightly job adds it, and sends the push, only once.
+// `db` is an admin Firestore.
+function makeOwnerNotice(db, send, log = console) {
+  return async function notifyOwner({ code, shift, err, now = new Date() }) {
+    try {
+      const owner = (await db.doc(`Codes/${code}`).get()).get("userId");
+      if (!owner) return false;
+      const day = now.toISOString().slice(0, 10);
+      const id = `reminder_failed-${code}`;
+      try {
+        await db.doc(`AssistantLogs/${owner}/Dates/${day}/Messages/${id}`).create({
+          at: admin.firestore.Timestamp.fromDate(now),
+          kind: "notice",
+          data: {
+            text: `Reminders for the "${shift.name || "unnamed"}" shift could not be scheduled ` +
+              `(${String(err.message).slice(0, 200)}). Staff may not get their punch in/out reminders.`,
+          },
+          expireAt: admin.firestore.Timestamp.fromMillis(Date.parse(`${day}T00:00:00Z`) + 36 * 3600000),
+        });
+      } catch (e) {
+        if (e.code === 6 || /already exists/i.test(e.message)) return false;
+        throw e;
+      }
+      const u = await db.doc(`Users/${owner}`).get();
+      const token = u.exists && u.get("fcmToken");
+      if (token) {
+        await send(token, "Shift reminders need attention",
+          "Open the assistant to see what happened.", { type: "assistant", collapseKey: id });
+      }
+      return true;
+    } catch (e) {
+      log.error(`[shifts] could not notify owner of ${code}:`, e.message);
+      return false;
+    }
+  };
+}
+
 // The Cloud Task for one reminder: notify the shift's people who need it.
 // Returns how many were notified.
 async function runShiftReminder({ data, getShift, getSessions, getToken, send, log = console }) {
@@ -72,7 +113,8 @@ async function runShiftReminder({ data, getShift, getSessions, getToken, send, l
     const token = await getToken(userId);
     if (!token) return 0;
     await send(token, title, body, {
-      type: `shift_punch_${kind}`,
+      type: "shift",
+      kind,
       shiftId,
       date,
       collapseKey: `shift-${shiftId}-${date}-${kind}`,
@@ -94,4 +136,4 @@ async function runShiftReminder({ data, getShift, getSessions, getToken, send, l
   return sent;
 }
 
-module.exports = { queueShiftTasks, makeShiftData, runShiftReminder };
+module.exports = { queueShiftTasks, makeShiftData, makeOwnerNotice, runShiftReminder };

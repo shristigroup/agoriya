@@ -5,7 +5,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const admin = require("firebase-admin");
-const { queueShiftTasks, makeShiftData, runShiftReminder } = require("../shiftJobs");
+const { queueShiftTasks, makeShiftData, makeOwnerNotice, runShiftReminder } = require("../shiftJobs");
 const { atMinute } = require("../shifts");
 
 const quiet = { log() {}, error() {} };
@@ -16,7 +16,7 @@ const at = (tz) => (date, hh, mm) => atMinute(date, hh * 60 + mm, tz);
 
 const IN = { timezone: "Asia/Kolkata" };
 
-test("queues a task for the start and one before the end, with a unique id", async () => {
+test("queues a task for the start and one just after the end, with a unique id", async () => {
   const calls = [];
   const enqueue = async (payload, opts) => calls.push({ payload, opts });
   const shift = { ...IN, startMinute: 9 * 60, endMinute: 17 * 60 };
@@ -27,7 +27,7 @@ test("queues a task for the start and one before the end, with a unique id", asy
   assert.deepEqual(calls.map((c) => `${c.payload.date}:${c.payload.kind}`),
     ["2026-11-28:in", "2026-11-28:out", "2026-11-29:in"]);
   assert.equal(calls[0].opts.scheduleTime.getTime(), ist("2026-11-28", 9, 0).getTime());
-  assert.equal(calls[1].opts.scheduleTime.getTime(), ist("2026-11-28", 16, 50).getTime());
+  assert.equal(calls[1].opts.scheduleTime.getTime(), ist("2026-11-28", 17, 5).getTime());
   assert.equal(calls[0].opts.id, `s1-2026-11-28-in-${ist("2026-11-28", 9, 0).getTime()}`);
   assert.deepEqual(calls[0].payload, {
     code: "ORG", shiftId: "s1", kind: "in", date: "2026-11-28",
@@ -98,7 +98,7 @@ function fakes({ shift, sessions = {}, tokens = {} }) {
 }
 const job = (kind) => ({
   code: "ORG", shiftId: "s1", kind, date: DAY,
-  expectedAt: kind === "in" ? ist(DAY, 9, 0).getTime() : ist(DAY, 17, 50).getTime(),
+  expectedAt: kind === "in" ? ist(DAY, 9, 0).getTime() : ist(DAY, 18, 5).getTime(),
 });
 const dayShift = { name: "Morning", timezone: "Asia/Kolkata", startMinute: 540, endMinute: 1080, userIds: ["a", "b", "c", "d"] };
 
@@ -116,7 +116,7 @@ test("punch-in reminder: only people with no session today and none open", async
   assert.deepEqual(sent.map((s) => s.token).sort(), ["token-a", "token-d"]);
   assert.equal(sent[0].title, "Time to punch in");
   assert.equal(sent[0].body, "Morning shift");
-  assert.equal(sent[0].data.type, "shift_punch_in");
+  assert.deepEqual([sent[0].data.type, sent[0].data.kind], ["shift", "in"]);
   assert.equal(sent[0].data.collapseKey, `shift-s1-${DAY}-in`);
 });
 
@@ -131,7 +131,7 @@ test("punch-out reminder: only people whose session is still open", async () => 
   const n = await runShiftReminder({ data: job("out"), ...deps });
   assert.equal(n, 1);
   assert.equal(sent[0].token, "token-a");
-  assert.equal(sent[0].data.type, "shift_punch_out");
+  assert.deepEqual([sent[0].data.type, sent[0].data.kind], ["shift", "out"]);
 });
 
 test("people without a push token are skipped, and one failure does not stop the others", async () => {
@@ -183,4 +183,35 @@ test("reminders read real sessions and tokens correctly (emulator)", { skip }, a
   await runShiftReminder({ data: job("out"), ...data,
     send: async (token) => sentOut.push(token), log: quiet });
   assert.deepEqual(sentOut.sort(), ["token-b", "token-c"]);
+});
+
+test("a failed queueing leaves one notice and one push per code per day (emulator)", { skip }, async () => {
+  if (!admin.apps.length) admin.initializeApp({ projectId: "demo-agoriya" });
+  const db = admin.firestore();
+  await fetch(`http://${emulator}/emulator/v1/projects/demo-agoriya/databases/(default)/documents`, { method: "DELETE" });
+  await db.doc("Codes/ORG").set({ userId: "owner" });
+  await db.doc("Users/owner").set({ fcmToken: "token-owner" });
+
+  const pushes = [];
+  const notify = makeOwnerNotice(db, async (token, title, body, data) => pushes.push({ token, data }), quiet);
+  const now = new Date("2026-11-28T10:00:00Z");
+  const shift = { name: "Morning" };
+  await notify({ code: "ORG", shift, err: new Error("quota exceeded"), now });
+  await notify({ code: "ORG", shift, err: new Error("quota exceeded"), now }); // same day: nothing new
+
+  const msgs = await db.collection("AssistantLogs/owner/Dates/2026-11-28/Messages").get();
+  assert.equal(msgs.size, 1);
+  assert.equal(msgs.docs[0].get("kind"), "notice");
+  assert.match(msgs.docs[0].get("data.text"), /Morning.*quota exceeded/);
+  assert.equal(pushes.length, 1);
+  assert.equal(pushes[0].data.type, "assistant");
+});
+
+test("an error while queueing reaches onError", async () => {
+  const seen = [];
+  await queueShiftTasks({
+    enqueue: async () => { throw new Error("quota exceeded"); }, code: "ORG", shiftId: "s1",
+    shift: { ...IN, startMinute: 540 }, now: ist("2026-11-28", 0, 0), log: quiet,
+    onError: async (err) => seen.push(err.message) });
+  assert.ok(seen.length >= 1 && seen[0] === "quota exceeded");
 });

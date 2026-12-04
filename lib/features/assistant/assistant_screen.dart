@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
+import '../../services/notification_service.dart';
 import '../../data/local/local_storage_service.dart';
 import '../../services/device_timezone.dart';
 import 'assistant_config.dart';
@@ -27,17 +28,21 @@ class AssistantScreen extends StatefulWidget {
   State<AssistantScreen> createState() => _AssistantScreenState();
 }
 
-class _AssistantScreenState extends State<AssistantScreen> {
+class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingObserver {
   AssistantController? _c;
   String? _error;
   final _input = TextEditingController();
   final _scroll = ScrollController();
   Timer? _ticker;
   DateTime? _busySince;
+  DateTime? _backgroundedAt;
+  Timer? _nudge;
+  int _seen = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _setup();
   }
 
@@ -87,16 +92,49 @@ class _AssistantScreenState extends State<AssistantScreen> {
       systemPrompt: built.systemPrompt,
       openingMessage: texts.openingMessage,
       cannotHelp: ToolSpec(kCannotHelp, texts.cannotHelpDescription,
-          {'reason': ParamSpec(ParamType.string, texts.cannotHelpReason)}),
+          {'reason': ParamSpec(ParamType.string, description: texts.cannotHelpReason)}),
     );
     await controller.init();
+    _seen = controller.messages.length;
     controller.addListener(_onChange);
     if (mounted) setState(() => _c = controller);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _nudge?.cancel();
+      final since = _backgroundedAt;
+      _backgroundedAt = null;
+      if (since != null) _c?.resumedAfter(DateTime.now().difference(since));
+    } else {
+      _backgroundedAt ??= DateTime.now();
+    }
+  }
+
+  /// A reply or a card to confirm arrived while the app is in the background:
+  /// if the owner has not come back after 5 seconds, say so with a notification
+  /// (only works while the OS still lets the app run).
+  void _maybeNudge(AssistantController c) {
+    final fresh = c.messages.length > _seen &&
+        c.messages.skip(_seen).any((m) => m.role == ChatRole.assistant);
+    _seen = c.messages.length;
+    if (!fresh || _backgroundedAt == null) return;
+    _nudge?.cancel();
+    final needsConfirm = c.messages.any((m) => m.proposal?.state == ProposalState.pending);
+    _nudge = Timer(const Duration(seconds: 5), () {
+      if (_backgroundedAt == null) return;
+      NotificationService.showLocal(
+          'AI assist',
+          needsConfirm ? 'A change is waiting for your confirmation.' : 'Your assistant replied.',
+          {'type': 'assistant'});
+    });
   }
 
   void _onChange() {
     final c = _c;
     if (c == null || !mounted) return;
+    _maybeNudge(c);
     if (c.busy && _ticker == null) {
       _busySince = DateTime.now();
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
@@ -115,6 +153,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _nudge?.cancel();
     _ticker?.cancel();
     _c?.removeListener(_onChange);
     _c?.stop();
