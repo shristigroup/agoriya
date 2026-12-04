@@ -49,6 +49,27 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         : ShiftLocation(lat: p.lat, lng: p.lng, name: p.name, address: p.address);
   }
 
+  /// The checks create and edit share: the first problem with the arguments, or null.
+  String? checkArgs(Map<String, dynamic> a) {
+    if (a['start'] != null && parseHhmm(a['start'].toString()) == null ||
+        a['end'] != null && parseHhmm(a['end'].toString()) == null) {
+      return 'start and end must be HH:MM in 24-hour form.';
+    }
+    if (a['inPlaceId'] != null && place(a['inPlaceId'].toString()) == null ||
+        a['outPlaceId'] != null && place(a['outPlaceId'].toString()) == null) {
+      return 'Unknown placeId. Call shift_find_place first.';
+    }
+    final radius = (a['radiusM'] as num?)?.toInt();
+    if (radius != null && (radius < 20 || radius > 5000)) {
+      return 'radiusM must be between 20 and 5000.';
+    }
+    final zone = a['timezone']?.toString().trim() ?? '';
+    if (zone.isNotEmpty && !validTimezone(zone)) {
+      return 'timezone must be an IANA name such as Asia/Kolkata or Asia/Dubai.';
+    }
+    return null;
+  }
+
   String placeLine(ShiftLocation? l) =>
       l == null ? 'none' : '${l.name}${l.address != null ? ' (${l.address})' : ''}';
 
@@ -78,7 +99,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
   const str = ParamSpec(ParamType.string, required: false);
 
   return ResourceDef('shift', [
-    ActionDef(
+    AssistantAction(
       name: 'list',
       run: (_) async {
         final names = nameOf(await data.members());
@@ -87,7 +108,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
             {'count': shifts.length, 'shifts': [for (final s in shifts) shiftJson(s, names)]});
       },
     ),
-    ActionDef(
+    AssistantAction(
       name: 'find_place',
       params: const {'query': ParamSpec(ParamType.string)},
       run: (a) async {
@@ -112,7 +133,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         });
       },
     ),
-    ActionDef(
+    AssistantAction(
       name: 'create',
       params: const {
         'name': ParamSpec(ParamType.string),
@@ -133,31 +154,16 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
           return ActionOutcome.error('A shift called "$name" already exists. '
               'Use shift_edit, or ask for a different name.');
         }
+        final bad = checkArgs(a);
+        if (bad != null) return ActionOutcome.error(bad);
         final start = parseHhmm(a['start']?.toString());
         final end = parseHhmm(a['end']?.toString());
-        if (a['start'] != null && start == null) {
-          return const ActionOutcome.error('start must be HH:MM in 24-hour form.');
-        }
-        if (a['end'] != null && end == null) {
-          return const ActionOutcome.error('end must be HH:MM in 24-hour form.');
-        }
         final inLoc = place(a['inPlaceId']?.toString());
         final outLoc = place(a['outPlaceId']?.toString());
-        if (a['inPlaceId'] != null && inLoc == null ||
-            a['outPlaceId'] != null && outLoc == null) {
-          return const ActionOutcome.error('Unknown placeId. Call shift_find_place first.');
-        }
         final radius = (a['radiusM'] as num?)?.toInt() ?? ShiftModel.defaultRadiusM;
-        if (radius < 20 || radius > 5000) {
-          return const ActionOutcome.error('radiusM must be between 20 and 5000.');
-        }
         final zone = (a['timezone'] ?? '').toString().trim().isEmpty
             ? ownerTimezone
             : a['timezone'].toString().trim();
-        if (!validTimezone(zone)) {
-          return const ActionOutcome.error(
-              'timezone must be an IANA name such as Asia/Kolkata or Asia/Dubai.');
-        }
         final (ids, err) = await checkMembers(a['memberIds']);
         if (err != null) return ActionOutcome.error(err);
 
@@ -207,7 +213,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         ));
       },
     ),
-    ActionDef(
+    AssistantAction(
       name: 'edit',
       params: const {
         'shiftId': ParamSpec(ParamType.string),
@@ -228,21 +234,13 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         if (current == null) {
           return const ActionOutcome.error('No such shift. Use shift_list.');
         }
+        final bad = checkArgs(a);
+        if (bad != null) return ActionOutcome.error(bad);
         final start = a['start'] == null ? null : parseHhmm(a['start'].toString());
         final end = a['end'] == null ? null : parseHhmm(a['end'].toString());
-        if (a['start'] != null && start == null || a['end'] != null && end == null) {
-          return const ActionOutcome.error('Times must be HH:MM in 24-hour form.');
-        }
         final inLoc = place(a['inPlaceId']?.toString());
         final outLoc = place(a['outPlaceId']?.toString());
-        if (a['inPlaceId'] != null && inLoc == null ||
-            a['outPlaceId'] != null && outLoc == null) {
-          return const ActionOutcome.error('Unknown placeId. Call shift_find_place first.');
-        }
         final radius = (a['radiusM'] as num?)?.toInt();
-        if (radius != null && (radius < 20 || radius > 5000)) {
-          return const ActionOutcome.error('radiusM must be between 20 and 5000.');
-        }
         final newName = a['name']?.toString().trim();
         if (newName != null &&
             newName.isNotEmpty &&
@@ -250,10 +248,6 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
           return ActionOutcome.error('A shift called "$newName" already exists.');
         }
         final newZone = a['timezone']?.toString().trim();
-        if (newZone != null && newZone.isNotEmpty && !validTimezone(newZone)) {
-          return const ActionOutcome.error(
-              'timezone must be an IANA name such as Asia/Kolkata or Asia/Dubai.');
-        }
         final updated = current.copyWith(
           timezone: (newZone == null || newZone.isEmpty) ? null : newZone,
           name: (newName == null || newName.isEmpty) ? null : newName,
@@ -291,7 +285,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         ));
       },
     ),
-    ActionDef(
+    AssistantAction(
       name: 'retry_reminders',
       params: const {'shiftId': ParamSpec(ParamType.string)},
       run: (a) async {
@@ -310,7 +304,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         ));
       },
     ),
-    ActionDef(
+    AssistantAction(
       name: 'delete',
       params: const {'shiftId': ParamSpec(ParamType.string)},
       run: (a) async {
@@ -326,7 +320,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         ));
       },
     ),
-    ActionDef(
+    AssistantAction(
       name: 'add_members',
       params: const {
         'shiftId': ParamSpec(ParamType.string),
@@ -365,7 +359,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         ));
       },
     ),
-    ActionDef(
+    AssistantAction(
       name: 'remove_members',
       params: const {
         'shiftId': ParamSpec(ParamType.string),

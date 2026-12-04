@@ -5,8 +5,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const admin = require("firebase-admin");
-const { queueShiftTasks, makeShiftData, makeOwnerNotice, runShiftReminder } = require("../shiftJobs");
-const { atMinute } = require("../shifts");
+const { queueShiftTasks, makeShiftData, makeOwnerNotice, runShiftReminder, atMinute } = require("../shifts");
 
 const quiet = { log() {}, error() {} };
 const ist = (date, hh, mm) => atMinute(date, hh * 60 + mm, "Asia/Kolkata");

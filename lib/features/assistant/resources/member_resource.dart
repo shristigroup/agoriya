@@ -7,7 +7,7 @@ import '../assistant_models.dart';
 /// edit members here. Text for the model: seed_data/member.json.
 ResourceDef memberResource(AssistantData data, {required String ownerId}) {
   return ResourceDef('member', [
-    ActionDef(
+    AssistantAction(
       name: 'list',
       params: const {
         'withoutShift': ParamSpec(ParamType.boolean, required: false),
@@ -44,7 +44,7 @@ ResourceDef memberResource(AssistantData data, {required String ownerId}) {
         });
       },
     ),
-    ActionDef(
+    AssistantAction(
       name: 'delete',
       params: const {'memberId': ParamSpec(ParamType.string)},
       run: (a) async {

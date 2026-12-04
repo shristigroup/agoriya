@@ -3,9 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:agoriya/features/assistant/assistant_config.dart';
 import 'package:agoriya/features/assistant/assistant_controller.dart';
 import 'package:agoriya/features/assistant/assistant_models.dart';
-import 'package:agoriya/features/assistant/chat_log.dart';
-import 'package:agoriya/features/assistant/chat_storage.dart';
-import 'package:agoriya/features/assistant/credit_store.dart';
+import 'package:agoriya/features/assistant/assistant_store.dart';
+import 'support/fake_assistant_store.dart';
 import 'package:agoriya/features/assistant/llm_client.dart';
 
 /// A model that plays back scripted turns (or runs a function for each call).
@@ -36,60 +35,22 @@ Future<Turn> say(String t) async => Turn.model(text: t);
 Future<Turn> call(String name, [Map<String, dynamic> args = const {}]) async =>
     Turn.model(calls: [ToolCall(name, args)]);
 
-class FakeChatLog implements ChatLog {
-  final List<String> kinds = [];
-  final List<Map<String, dynamic>> events = [];
-  final List<DateTime> expiries = [];
-
-  /// What was saved earlier today (returned when the chat opens).
-  List<ChatEvent> earlier = [];
-
-  @override
-  Future<void> event(String kind, Map<String, dynamic> data, DateTime expireAt) async {
-    kinds.add(kind);
-    events.add({'kind': kind, ...data});
-    expiries.add(expireAt);
-  }
-
-  @override
-  Future<List<ChatEvent>> today() async => earlier;
-
-  /// The failed or declined requests saved.
-  List<Map<String, dynamic>> get failures =>
-      events.where((e) => ['error', 'declined', 'too_many_steps'].contains(e['kind'])).toList();
-}
-
-class FakeCredits implements CreditStore {
-  int used;
-  FakeCredits([this.used = 0]);
-  @override
-  Future<int> usedToday() async => used;
-  @override
-  Future<bool> tryUse(int limit) async {
-    if (used >= limit) return false;
-    used++;
-    return true;
-  }
-}
-
 AssistantController make(
   FakeLlm llm, {
-  FakeCredits? credits,
+  FakeStore? store,
   AssistantConfig config = const AssistantConfig(),
   List<AssistantAction> actions = const [],
   DateTime Function()? now,
-  FakeChatLog? chatLog,
   ChatStorage chatStorage = ChatStorage.verbose,
 }) =>
     AssistantController(
       llm: llm,
-      credits: credits ?? FakeCredits(),
+      store: store ?? FakeStore(),
       config: config,
       actions: actions,
       systemPrompt: 'SYSTEM',
       openingMessage: 'Hello from the assistant',
       cannotHelp: _cannotHelp,
-      chatLog: chatLog ?? FakeChatLog(),
       chatStorage: chatStorage,
       now: now,
     );
@@ -109,25 +70,25 @@ String lastText(AssistantController c) =>
 
 void main() {
   test('a plain answer costs one credit', () async {
-    final credits = FakeCredits();
-    final c = make(FakeLlm([(_) => say('Hello owner')]), credits: credits);
+    final store = FakeStore();
+    final c = make(FakeLlm([(_) => say('Hello owner')]), store: store);
     await c.init();
     await c.send('hi');
     expect(lastText(c), 'Hello owner');
-    expect(credits.used, 1);
+    expect(store.used, 1);
     expect(c.creditsLeft, 99);
     expect(c.messages.last.text, 'Used 1 credit · 99 left today');
   });
 
   test('today\'s saved chat comes back, and the model is given it', () async {
-    final log = FakeChatLog()
+    final store = FakeStore()
       ..earlier = [
         const ChatEvent('user', {'text': 'list shifts'}),
         const ChatEvent('assistant', {'text': 'You have Morning.'}),
         const ChatEvent('notice', {'text': 'Reminders for "Morning" could not be scheduled.'}),
       ];
     final llm = FakeLlm([(_) => say('Try shift_retry_reminders.')]);
-    final c = make(llm, chatLog: log);
+    final c = make(llm, store: store);
     await c.init();
     expect(c.messages.map((m) => m.text), contains('You have Morning.'));
     expect(c.messages.any((m) => m.text.contains('could not be scheduled')), isTrue);
@@ -152,7 +113,7 @@ void main() {
   });
 
   test('an action runs, its result goes back to the model, each call costs a credit', () async {
-    final credits = FakeCredits();
+    final store = FakeStore();
     final llm = FakeLlm([
       (_) => call('list_shifts'),
       (h) {
@@ -161,11 +122,11 @@ void main() {
       },
     ]);
     final c = make(llm,
-        credits: credits, actions: [readAction('list_shifts', {'count': 2})]);
+        store: store, actions: [readAction('list_shifts', {'count': 2})]);
     await c.init();
     await c.send('show my shifts');
     expect(lastText(c), 'You have 2 shifts');
-    expect(credits.used, 2);
+    expect(store.used, 2);
   });
 
   test('a write only proposes; nothing runs until Confirm, and Confirm runs once', () async {
@@ -202,22 +163,21 @@ void main() {
   });
 
   test('calls per prompt are capped, and a capped prompt is logged', () async {
-    final credits = FakeCredits();
-    final log = FakeChatLog();
+    final store = FakeStore();
     final llm = FakeLlm([(_) => call('loop')]); // never stops asking
     final c = make(llm,
-        credits: credits, chatLog: log, actions: [readAction('loop', {'x': 1})]);
+        store: store, actions: [readAction('loop', {'x': 1})]);
     await c.init();
     await c.send('endless');
     expect(llm.calls, 6);
-    expect(credits.used, 6);
+    expect(store.used, 6);
     expect(lastText(c), contains('too many steps'));
-    expect(log.failures.single['kind'], 'too_many_steps');
+    expect(store.failures.single['kind'], 'too_many_steps');
   });
 
   test('no credits left: the model is not called', () async {
     final llm = FakeLlm([(_) => say('hi')]);
-    final c = make(llm, credits: FakeCredits(100));
+    final c = make(llm, store: FakeStore(100));
     await c.init();
     await c.send('hi');
     expect(llm.calls, 0);
@@ -226,19 +186,17 @@ void main() {
   });
 
   test('a slow call times out, is cancelled and logged; credits stay used', () async {
-    final credits = FakeCredits();
-    final log = FakeChatLog();
+    final store = FakeStore();
     final llm = FakeLlm([(_) => Completer<Turn>().future]);
     final c = make(llm,
-        credits: credits,
-        chatLog: log,
+        store: store,
         config: const AssistantConfig(callTimeoutSeconds: 1));
     await c.init();
     await c.send('hi');
     expect(llm.cancelled, true);
     expect(lastText(c), contains('took too long'));
-    expect(credits.used, 1);
-    expect(log.failures.single['reason'], 'call_timeout');
+    expect(store.used, 1);
+    expect(store.failures.single['reason'], 'call_timeout');
   });
 
   test('Stop abandons the call and runs no action afterwards', () async {
@@ -268,17 +226,17 @@ void main() {
   });
 
   test('cannot_help logs the request as declined', () async {
-    final log = FakeChatLog();
+    final store = FakeStore();
     final llm = FakeLlm([
       (_) => call(kCannotHelp, {'reason': 'performance ranking'}),
       (_) => say('I cannot rank performance, but I can show attendance.'),
     ]);
-    final c = make(llm, chatLog: log);
+    final c = make(llm, store: store);
     await c.init();
     await c.send('who is my best performer?');
-    expect(log.failures.single, containsPair('kind', 'declined'));
-    expect(log.failures.single['text'], 'who is my best performer?');
-    expect(log.failures.single['reason'], 'performance ranking');
+    expect(store.failures.single, containsPair('kind', 'declined'));
+    expect(store.failures.single['text'], 'who is my best performer?');
+    expect(store.failures.single['reason'], 'performance ranking');
     expect(lastText(c), contains('attendance'));
   });
 
@@ -307,13 +265,13 @@ void main() {
 
   test('a new day starts a fresh chat and refreshes credits', () async {
     var now = DateTime.utc(2026, 11, 28, 22, 0); // the 28th, UTC
-    final credits = FakeCredits(40);
+    final store = FakeStore(40);
     final llm = FakeLlm([(_) => say('a'), (_) => say('b')]);
-    final c = make(llm, credits: credits, now: () => now);
+    final c = make(llm, store: store, now: () => now);
     await c.init();
     await c.send('today');
     expect(c.messages.any((m) => m.text == 'today'), true);
-    credits.used = 0;
+    store.used = 0;
     now = DateTime.utc(2026, 11, 29, 0, 30); // just after midnight UTC
     await c.send('tomorrow');
     expect(c.messages.any((m) => m.text == 'today'), false);
@@ -351,13 +309,12 @@ void main() {
     final llm = FakeLlm([(_) => say('one'), (_) => say('two')]);
     final c = AssistantController(
       llm: llm,
-      credits: FakeCredits(),
+      store: FakeStore(),
       config: const AssistantConfig(),
       actions: const [],
       systemPrompt: 'BASE RULES + RESOURCES',
       openingMessage: 'hi',
       cannotHelp: _cannotHelp,
-      chatLog: FakeChatLog(),
       ownerTimezone: 'Asia/Kolkata',
       now: () => DateTime.utc(2026, 11, 28, 10, 0),
     );
@@ -374,15 +331,15 @@ void main() {
   });
 
   test('today\'s chat is always saved; how long it is kept follows chat storage', () async {
-    Future<FakeChatLog> chat(ChatStorage level, Future<Turn> Function(List<Turn>) second) async {
-      final log = FakeChatLog();
+    Future<FakeStore> chat(ChatStorage level, Future<Turn> Function(List<Turn>) second) async {
+      final store = FakeStore();
       final llm = FakeLlm([(_) => call('read', {'x': 1}), second]);
       final c = make(llm,
-          chatLog: log, chatStorage: level,
+          store: store, chatStorage: level,
           actions: [readAction('read', {'secret': 'raw data'})]);
       await c.init();
       await c.send('show me');
-      return log;
+      return store;
     }
 
     bool longKept(DateTime d) => d.difference(DateTime.now().toUtc()).inDays >= 89;

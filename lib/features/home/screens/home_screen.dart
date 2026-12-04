@@ -30,7 +30,6 @@ import '../../../services/oem_settings_service.dart';
 import '../../../services/device_info_service.dart';
 import '../../../services/notification_service.dart';
 import '../../../core/utils/shift_check.dart';
-import '../../../services/shift_actions.dart';
 import '../../../services/device_timezone.dart';
 import '../../../services/shift_service.dart';
 import '../widgets/geofence_dialog.dart';
@@ -477,7 +476,7 @@ class _HomeScreenState extends State<HomeScreen>
     await _maybeShowPunchInGuides();
     if (!mounted) return;
 
-    final shiftCheck = await _checkShift(state, isPunchIn: true);
+    final shiftCheck = await _punchCheckWithShiftBoundaryAndLocation(state, isPunchIn: true);
     if (!shiftCheck.proceed || !mounted) return;
 
     final file = await Navigator.of(context).push<File>(
@@ -557,7 +556,7 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
     if (confirmed == true && mounted) {
-      final shiftCheck = await _checkShift(
+      final shiftCheck = await _punchCheckWithShiftBoundaryAndLocation(
           state is HomeLoaded ? state : null,
           isPunchIn: false);
       if (!shiftCheck.proceed || !mounted) return;
@@ -591,7 +590,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// Compares this punch-in / punch-out with the user's shift (if they have
   /// one): late or early, and far from the shift's place. If they are far, asks
   /// first. `proceed` false means they chose not to carry on.
-  Future<({bool proceed, Map<String, dynamic>? anomaly})> _checkShift(
+  Future<({bool proceed, Map<String, dynamic>? anomaly})> _punchCheckWithShiftBoundaryAndLocation(
       HomeLoaded? loaded,
       {required bool isPunchIn}) async {
     final shift = await ShiftService.myShift();

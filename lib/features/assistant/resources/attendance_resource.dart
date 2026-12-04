@@ -5,11 +5,11 @@ import '../assistant_models.dart';
 /// model: seed_data/attendance.json.
 ResourceDef attendanceResource(AssistantData data) {
   return ResourceDef('attendance', [
-    ActionDef(
+    AssistantAction(
       name: 'today',
       run: (_) async => ActionOutcome.data({'team': await data.teamToday()}),
     ),
-    ActionDef(
+    AssistantAction(
       name: 'history',
       params: const {
         'memberId': ParamSpec(ParamType.string),

@@ -2,11 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'assistant_config.dart';
-import 'chat_log.dart';
-import 'chat_storage.dart';
 import 'assistant_models.dart';
-import 'credit_store.dart';
-import 'utc_date.dart';
+import 'assistant_store.dart';
 import 'llm_client.dart';
 
 /// Runs the conversation: calls the model, runs the actions it asks for,
@@ -14,13 +11,12 @@ import 'llm_client.dart';
 class AssistantController extends ChangeNotifier {
   AssistantController({
     required this.llm,
-    required this.credits,
     required this.config,
     required List<AssistantAction> actions,
     required this.systemPrompt,
     required this.openingMessage,
     required this.cannotHelp,
-    required this.chatLog,
+    required this.store,
     this.chatStorage = ChatStorage.verbose,
     this.ownerTimezone = 'UTC',
     DateTime Function()? now,
@@ -44,11 +40,10 @@ class AssistantController extends ChangeNotifier {
 
   /// Where verbose chats are saved, and what the user lets be saved. The opening
   /// message can show the level with the token {chat_storage}.
-  final ChatLog chatLog;
+  final AssistantStore store;
   ChatStorage chatStorage;
 
   final LlmClient llm;
-  final CreditStore credits;
   final AssistantConfig config;
   final Map<String, AssistantAction> _actions;
   final DateTime Function() _now;
@@ -83,7 +78,7 @@ class AssistantController extends ChangeNotifier {
         (chatStorage == ChatStorage.error && _failureKinds.contains(kind));
     final expireAt = keepLong ? n.add(retention) : DateTime.utc(n.year, n.month, n.day + 1);
     // ignore: unawaited_futures
-    chatLog.event(kind, data, expireAt);
+    store.saveEvent(kind, data, expireAt);
   }
 
   Future<void> init() async {
@@ -99,7 +94,7 @@ class AssistantController extends ChangeNotifier {
   /// history the model gets (so a notice, or an earlier question, still counts).
   Future<void> _restore() async {
     try {
-      for (final e in await chatLog.today()) {
+      for (final e in await store.todayEvents()) {
         final text = e.data['text']?.toString() ?? '';
         final title = e.data['title']?.toString() ?? '';
         switch (e.kind) {
@@ -141,7 +136,7 @@ class AssistantController extends ChangeNotifier {
 
   Future<void> _refreshCredits() async {
     try {
-      final used = await credits.usedToday();
+      final used = await store.usedToday();
       creditsLeft = (config.dailyCredits - used).clamp(0, config.dailyCredits);
     } catch (_) {
       creditsLeft = null;
@@ -223,7 +218,7 @@ class AssistantController extends ChangeNotifier {
 
       bool allowed;
       try {
-        allowed = await credits.tryUse(config.dailyCredits);
+        allowed = await store.tryUse(config.dailyCredits);
       } catch (_) {
         _truncate(afterUser);
         _say('I could not check your credits. Please try again.');
@@ -408,10 +403,7 @@ class AssistantController extends ChangeNotifier {
     return '${reset.hour.toString().padLeft(2, '0')}:${reset.minute.toString().padLeft(2, '0')}';
   }
 
-  List<ToolSpec> _toolSpecs() => [
-        for (final a in _actions.values) ToolSpec(a.name, a.description, a.params),
-        cannotHelp,
-      ];
+  List<ToolSpec> _toolSpecs() => [..._actions.values, cannotHelp];
 
   /// The last [maxPromptsSent] messages. Older prompts keep only the owner's
   /// message and the final answer, not the actions' raw results.

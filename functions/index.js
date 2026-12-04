@@ -1,15 +1,12 @@
 const { onDocumentWritten, onDocumentCreated } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
-const { onTaskDispatched } = require("firebase-functions/v2/tasks");
 const {
   onHeartbeatCreated, punchOutMessage, resumeMessage, isAutoResume,
 } = require("./autoResume");
 const { classifyAutoClose, isDeadTokenError } = require("./autoClose");
 const shifts = require("./shifts");
-const shiftJobs = require("./shiftJobs");
 const { HEARTBEAT_PATH, heartbeatAtMs } = require("./heartbeat");
 const admin = require("firebase-admin");
-const { getFunctions } = require("firebase-admin/functions");
 const crypto = require("crypto");
 
 admin.initializeApp();
@@ -1108,67 +1105,8 @@ exports.getOrgMembers = onRequest(
   }
 );
 
-// ─── Shift reminders ────────────────────────────────────────────────────────
-// Shifts live at Codes/{code}/Shifts/{id} (fields: see shifts.js); each has its
-// own timezone. Every day at 00:00 UTC a job queues one Cloud Task per
-// reminder due in the next 36 hours (at the shift's start, and shortly before
-// its end) for every shift. The task sends the reminders. Editing a shift queues fresh tasks for what is still ahead today;
-// a task checks the shift when it runs and does nothing if the shift was
-// deleted or its time was changed after the task was queued.
-const SHIFT_QUEUE = "locations/asia-south1/functions/shiftReminder";
-
-const enqueueShiftTask = (payload, opts) =>
-  getFunctions().taskQueue(SHIFT_QUEUE).enqueue(payload, opts);
-
-const notifyOwner = shiftJobs.makeOwnerNotice(db, sendNotification);
-
-const queueShiftTasks = (code, shiftId, shift, now) =>
-  shiftJobs.queueShiftTasks({
-    enqueue: enqueueShiftTask, code, shiftId, shift, now,
-    onError: (err) => notifyOwner({ code, shift, err, now }),
-  });
-
-exports.scheduleShiftTasks = onSchedule(
-  { schedule: "0 0 * * *", timeZone: "UTC", region: "asia-south1" },
-  async () => {
-    const now = new Date();
-    const snap = await db.collectionGroup("Shifts").get();
-    for (const doc of snap.docs) {
-      await queueShiftTasks(doc.ref.parent.parent.id, doc.id, doc.data(), now);
-    }
-    console.log(`[shifts] queued reminders for ${snap.size} shifts`);
-  }
-);
-
-// Queue fresh tasks when a shift is created or its times or timezone change. Who is
-// assigned is read when the reminder runs, so assignment changes need nothing.
-exports.onShiftWrite = onDocumentWritten(
-  { document: "Codes/{code}/Shifts/{shiftId}", region: "asia-south1" },
-  async (event) => {
-    if (!event.data.after.exists) return;
-    const after = event.data.after.data();
-    const before = event.data.before.exists ? event.data.before.data() : null;
-    const unchanged = before &&
-      ["startMinute", "endMinute", "endNextDay", "timezone", "retryAt"].every((k) => before[k] === after[k]);
-    if (unchanged) return;
-    await queueShiftTasks(event.params.code, event.params.shiftId, after, new Date());
-  }
-);
-
-exports.shiftReminder = onTaskDispatched(
-  {
-    region: "asia-south1",
-    retryConfig: { maxAttempts: 3, minBackoffSeconds: 30 },
-    rateLimits: { maxConcurrentDispatches: 5 },
-  },
-  async (req) => {
-    await shiftJobs.runShiftReminder({
-      data: req.data,
-      ...shiftJobs.makeShiftData(db),
-      send: sendNotification,
-    });
-  }
-);
+// ─── Shift reminders (see shifts.js) ────────────────────────────────────────
+Object.assign(exports, shifts.shiftFunctions({ sendNotification }));
 
 // ─── Stripe payments (see stripe.js) ────────────────────────────────────────
 const stripePayments = require("./stripe");

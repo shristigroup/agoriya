@@ -98,36 +98,35 @@ class ActionOutcome {
         proposal = null;
 }
 
-/// An action in code: its name, parameters and what it does. No text for the
-/// model here; that lives in the seed_data/ files and in Firestore.
-class ActionDef {
+/// What the model is told about an action it may call: its name, description and
+/// parameters.
+class ToolSpec {
   final String name;
+  final String description;
   final Map<String, ParamSpec> params;
+  const ToolSpec(this.name, this.description, this.params);
+}
+
+/// An action: a [ToolSpec] plus what running it does. In a resource, written
+/// without text (the words for the model live in seed_data/ and in Firestore, see
+/// assistant_texts.dart); [buildAssistant] adds them. Reads return data at once;
+/// writes return a proposal that runs only on Confirm.
+class AssistantAction extends ToolSpec {
   final Future<ActionOutcome> Function(Map<String, dynamic> args) run;
-  const ActionDef({required this.name, this.params = const {}, required this.run});
+
+  const AssistantAction({
+    required String name,
+    String description = '',
+    Map<String, ParamSpec> params = const {},
+    required this.run,
+  }) : super(name, description, params);
 }
 
 /// A resource (shift, member, attendance...) and its actions.
 class ResourceDef {
   final String name;
-  final List<ActionDef> actions;
+  final List<AssistantAction> actions;
   const ResourceDef(this.name, this.actions);
-}
-
-/// An action as offered to the model: an [ActionDef] plus the text written for
-/// it. Reads run at once; writes return a proposal and run only on Confirm.
-class AssistantAction {
-  final String name;
-  final String description;
-  final Map<String, ParamSpec> params;
-  final Future<ActionOutcome> Function(Map<String, dynamic> args) run;
-
-  const AssistantAction({
-    required this.name,
-    required this.description,
-    this.params = const {},
-    required this.run,
-  });
 }
 
 /// The name of the built-in action the model calls when nothing fits.

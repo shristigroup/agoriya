@@ -2,11 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'support/fake_assistant_data.dart';
+import 'support/fake_assistant_store.dart';
 import 'package:agoriya/features/assistant/assistant_models.dart';
 import 'package:agoriya/features/assistant/assistant_registry.dart';
 import 'package:agoriya/features/assistant/assistant_texts.dart';
 import 'package:agoriya/features/assistant/resources/attendance_resource.dart';
-import 'package:agoriya/features/assistant/chat_storage.dart';
+import 'package:agoriya/features/assistant/assistant_store.dart';
 import 'package:agoriya/features/assistant/resources/member_resource.dart';
 import 'package:agoriya/features/assistant/resources/privacy_resource.dart';
 import 'package:agoriya/features/assistant/resources/shift_resource.dart';
@@ -27,20 +28,12 @@ AssistantTexts repoTexts() {
   return AssistantTexts.fromMaps(readJson('$dir/assistant.json'), docs)!;
 }
 
-class FakeStorage implements ChatStorageSettings {
-  ChatStorage level = ChatStorage.verbose;
-  @override
-  Future<ChatStorage> read() async => level;
-  @override
-  Future<void> write(ChatStorage l) async => level = l;
-}
-
-List<ResourceDef> resourcesFor(FakeData d, {FakeStorage? storage, void Function(ChatStorage)? onChanged}) => [
+List<ResourceDef> resourcesFor(FakeData d, {FakeStore? storage, void Function(ChatStorage)? onChanged}) => [
       shiftResource(d, ownerTimezone: 'Asia/Kolkata'),
       memberResource(d, ownerId: 'owner'),
       attendanceResource(d),
-      privacyResource(storage ?? FakeStorage(),
-          current: () => (storage ?? FakeStorage()).level, onChanged: onChanged ?? (_) {}),
+      privacyResource(storage ?? FakeStore(),
+          current: () => (storage ?? FakeStore()).level, onChanged: onChanged ?? (_) {}),
     ];
 
 Future<ActionOutcome> run(List<AssistantAction> a, String name, Map<String, dynamic> args) =>
@@ -122,7 +115,7 @@ void main() {
   });
 
   test('the user can change their own chat storage: it proposes, then writes and tells the chat', () async {
-    final storage = FakeStorage();
+    final storage = FakeStore();
     ChatStorage? told;
     final privacy = resourcesFor(data, storage: storage, onChanged: (l) => told = l)
         .firstWhere((r) => r.name == 'privacy');

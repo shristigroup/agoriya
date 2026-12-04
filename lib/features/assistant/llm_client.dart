@@ -17,13 +17,6 @@ abstract class LlmClient {
   void cancel();
 }
 
-class ToolSpec {
-  final String name;
-  final String description;
-  final Map<String, ParamSpec> params;
-  const ToolSpec(this.name, this.description, this.params);
-}
-
 /// Gemini through Firebase AI Logic (Gemini Developer API). The API key stays
 /// on Firebase's side; App Check (see main.dart) protects it from other apps.
 class FirebaseAiClient implements LlmClient {

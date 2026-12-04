@@ -12,7 +12,7 @@ import 'services/location_tracking_service.dart';
 import 'services/app_version_service.dart';
 import 'services/device_info_service.dart';
 import 'services/notification_service.dart';
-import 'services/shift_actions.dart';
+import 'services/shift_service.dart';
 import 'features/assistant/assistant_screen.dart';
 import 'features/auth/bloc/auth_bloc.dart';
 import 'features/auth/bloc/auth_event.dart';

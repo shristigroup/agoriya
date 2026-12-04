@@ -1,20 +1,20 @@
 import '../assistant_models.dart';
-import '../chat_storage.dart';
+import '../assistant_store.dart';
 
 /// The privacy resource: what is saved of the user's chats with the assistant.
 /// The user can read and change their own setting here. Text for the model:
 /// seed_data/privacy.json.
 ResourceDef privacyResource(
-  ChatStorageSettings settings, {
+  AssistantStore store, {
   required ChatStorage Function() current,
   required void Function(ChatStorage) onChanged,
 }) {
   return ResourceDef('privacy', [
-    ActionDef(
+    AssistantAction(
       name: 'get_chat_storage',
       run: (_) async => ActionOutcome.data({'chatStorage': current().name}),
     ),
-    ActionDef(
+    AssistantAction(
       name: 'set_chat_storage',
       params: const {'level': ParamSpec(ParamType.string)},
       run: (a) async {
@@ -37,7 +37,7 @@ ResourceDef privacyResource(
             'Chats already saved are not deleted by this change.',
           ],
           apply: () async {
-            await settings.write(wanted);
+            await store.writeChatStorage(wanted);
             onChanged(wanted);
             return 'Chat storage is now ${wanted.name}.';
           },
