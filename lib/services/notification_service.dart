@@ -313,6 +313,27 @@ class NotificationService {
     return await _fcm.getToken();
   }
 
+  /// A notification made by the app itself (not pushed), for example when the
+  /// assistant's reply arrives while the app is in the background.
+  static Future<void> showLocal(String title, String body, Map<String, dynamic> data) =>
+      _localNotifications.show(
+        title.hashCode & 0x7fffffff,
+        title,
+        body,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            _channel.id,
+            _channel.name,
+            channelDescription: _channel.description,
+            importance: Importance.high,
+            priority: Priority.high,
+            icon: '@mipmap/ic_launcher',
+          ),
+          iOS: const DarwinNotificationDetails(),
+        ),
+        payload: jsonEncode(data),
+      );
+
   static void _showLocalNotification(RemoteMessage message) {
     final notification = message.notification;
     if (notification == null) return;

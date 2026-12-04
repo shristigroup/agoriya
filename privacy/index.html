@@ -196,6 +196,42 @@
           you and your manager, and the permission states (location, camera,
           notifications, battery-optimization exemption) TrackFolks needs to function.
         </p>
+
+        <h3>Shifts</h3>
+        <p>
+          If your organization's owner puts you on a shift, TrackFolks stores which
+          shift you are on. When you punch in or out, the app compares your phone's
+          last known location with the shift's place (if the shift has one) and
+          your punch time with the shift's start and end. If you are late, early, or
+          far from the place, that is saved with the session and shown to your
+          manager and in your history. You also get reminders to punch in and out.
+        </p>
+
+        <h3>AI assistant (organization owners)</h3>
+        <p>
+          Organization owners can use an AI assistant to manage shifts and look at
+          their team. What you type, and the information the assistant looks up to
+          answer you (for example team members' names, shift details, and attendance
+          summaries), is sent to Google's Gemini service to produce the reply. If you
+          ask it to find a place, the place name and your approximate location are
+          sent to OpenStreetMap's search service.
+        </p>
+        <p>
+          <strong>Chat storage.</strong> Each user has a setting called
+          <em>chat storage</em> with three levels. Whatever the level, the
+          day's chat is kept so it is still there when you reopen the assistant, and
+          is deleted automatically within about two days. <strong>verbose</strong>
+          (the default) keeps your messages, the assistant's replies, and the actions
+          it ran and their results for 90 days, so problems you report can be looked
+          into. <strong>error</strong> keeps for 90 days only requests that failed or
+          that the assistant could not handle. <strong>none</strong> keeps nothing
+          beyond that day. Saved chats can be read only by you and the TrackFolks
+          administrator, not by your manager or other members. The assistant
+          tells you your current level when you open it. You can change it at any
+          time by asking the assistant, for example &ldquo;change chat storage to
+          none&rdquo;, or by emailing us. A count of how much you used the assistant
+          each day is always kept, to limit usage.
+        </p>
       </section>
 
       <section>
@@ -205,6 +241,8 @@
           <li>To show your live and historical location and route to your manager while punched in, for field-team coordination and safety.</li>
           <li>To record client visits, including location and any attached notes or receipts.</li>
           <li>To notify you and your manager of relevant attendance and visit events.</li>
+          <li>To remind you to punch in and out for your shift, and to flag punches that are late, early, or far from the shift's place.</li>
+          <li>To answer organization owners' questions and carry out their requests through the AI assistant, and to look into problems with it using saved chats.</li>
           <li>To automatically close out a session and notify you if location data stops being received for an extended period (e.g. connectivity loss), so attendance records stay accurate.</li>
         </ul>
       </section>
@@ -215,6 +253,8 @@
         <ul>
           <li><strong>Google Firebase / Google Cloud</strong> — authentication, database (Firestore), file storage, push notifications, and server-side logic. Firebase infrastructure for TrackFolks is hosted in Google Cloud's Mumbai (India) region.</li>
           <li><strong>OSRM (Open Source Routing Machine)</strong> — recorded GPS coordinates are sent to the public OSRM routing service to snap raw location points to roads for accurate map display. This request contains coordinates and timestamps only — no name, phone number, or other identifying account information is included in these requests.</li>
+          <li><strong>Google Gemini (through Firebase AI Logic)</strong> — processes what an owner types into the AI assistant and the team information the assistant looks up to answer, as described under "AI assistant" above. Google handles this under its own terms for the Gemini API.</li>
+          <li><strong>OpenStreetMap (Nominatim)</strong> — when an owner asks the assistant to find a place, the place name and an approximate location are sent to this public search service. No name, phone number, or account information is included.</li>
         </ul>
         <div class="note">
           We do not sell your data, and we do not share it with advertisers or data
@@ -252,6 +292,7 @@
           <li>Your attendance and location history.</li>
           <li>Your visit records and any comments on them.</li>
           <li>Your punch-in and visit photos.</li>
+          <li>Your saved AI assistant chats and usage counts, and your place on any shift.</li>
           <li>Your sign-in credential — you won't be able to sign back in with the same account.</li>
         </ul>
         <div class="note">
@@ -269,6 +310,11 @@
           attendance and visit reports remain available. See
           <a href="#account-deletion">Account &amp; Data Deletion</a> above for how
           to delete your account and data at any time.
+        </p>
+        <p>
+          AI assistant chats are kept for about a day, or for 90 days if chat storage
+          is verbose (everything) or error (failed requests only), and then deleted
+          automatically.
         </p>
       </section>
 
@@ -288,6 +334,7 @@
         <ul>
           <li>Location is only collected while you are punched in — punching out stops collection immediately.</li>
           <li>Location, camera, and notification permissions can be managed at any time from your device's Settings, though declining permissions required for tracking will limit the app's core functionality.</li>
+          <li>If you use the AI assistant, you can ask it at any time to change your chat storage to verbose, error, or none, to control whether your chats are saved.</li>
           <li>To request access to, correction of, or deletion of your data, contact us using the details below, or reach out to your organization's administrator.</li>
         </ul>
       </section>

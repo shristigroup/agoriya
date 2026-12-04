@@ -4,6 +4,7 @@ const {
   onHeartbeatCreated, punchOutMessage, resumeMessage, isAutoResume,
 } = require("./autoResume");
 const { classifyAutoClose, isDeadTokenError } = require("./autoClose");
+const shifts = require("./shifts");
 const { HEARTBEAT_PATH, heartbeatAtMs } = require("./heartbeat");
 const admin = require("firebase-admin");
 const crypto = require("crypto");
@@ -30,11 +31,17 @@ const TEAM_EVENT_TYPES = new Set(["punch_in", "resume", "punch_out", "check_in",
 const AUTO_CLOSE_TYPES = new Set(["auto_punch_out", "auto_resume"]);
 const AUTO_CLOSE_COLLAPSE_ID = "auto_punch_out";
 
+// `data.collapseKey` (optional) sets the tag explicitly, for example one
+// shift reminder per shift per day.
 async function sendNotification(token, title, body, data = {}) {
   if (!token) return;
   try {
-    const collapseId = TEAM_EVENT_TYPES.has(data.type) && data.targetUserId
-      ? require("crypto").createHash("sha1").update(data.targetUserId).digest("hex")
+    const { collapseKey, ...payload } = data;
+    data = payload;
+    const source = collapseKey ||
+      (TEAM_EVENT_TYPES.has(data.type) && data.targetUserId ? data.targetUserId : null);
+    const collapseId = source
+      ? crypto.createHash("sha1").update(source).digest("hex")
       : AUTO_CLOSE_TYPES.has(data.type) ? AUTO_CLOSE_COLLAPSE_ID : null;
     await messaging.send({
       token,
@@ -118,10 +125,13 @@ exports.onTrackingWrite = onDocumentWritten(
 
     // ── New doc created = punch-in ─────────────────────────────────────────
     if (!before) {
+      // The phone records an anomaly (late, far from the shift's location) in
+      // the same write that creates the session.
+      const anomaly = shifts.anomalyText(after.punchInAnomaly);
       await sendNotification(
         managerToken,
         `${userName} punched in`,
-        "Started work",
+        anomaly ? `Started work (${anomaly})` : "Started work",
         {
           type: "punch_in",
           targetUserId: userId,
@@ -154,6 +164,7 @@ exports.onTrackingWrite = onDocumentWritten(
       const punchInTime = after.startTime ? after.startTime.toDate() : null;
       const durationText = punchInTime
         ? formatDuration(after.stopTime.toDate() - punchInTime) : "";
+      const anomaly = shifts.anomalyText(after.punchOutAnomaly);
 
       const { title, body } = punchOutMessage({
         userName, autoClosed: !!after.autoClosedReason, durationText,
@@ -161,7 +172,7 @@ exports.onTrackingWrite = onDocumentWritten(
       await sendNotification(
         managerToken,
         title,
-        body,
+        anomaly ? `${body} (${anomaly})` : body,
         {
           type: "punch_out",
           targetUserId: userId,
@@ -806,6 +817,21 @@ exports.deleteMyAccount = onRequest(
 
       await db.recursiveDelete(db.collection("Users").doc(targetId));
 
+      // Their saved assistant chats and credit counts, and their place on a shift.
+      // Best effort: the account itself is already gone.
+      try {
+        await db.recursiveDelete(db.collection("AssistantLogs").doc(targetId));
+        if (target.code) {
+          const onShift = await db.collection(`Codes/${target.code}/Shifts`)
+            .where("userIds", "array-contains", targetId).get();
+          for (const s of onShift.docs) {
+            await s.ref.update({ userIds: admin.firestore.FieldValue.arrayRemove(targetId) });
+          }
+        }
+      } catch (err) {
+        console.error(`[deleteMyAccount] assistant / shift cleanup failed for ${targetId}:`, err.message);
+      }
+
       // Best-effort — Firestore data and the auth account are what matter
       // most, and are already handled by this point.
       try {
@@ -1078,6 +1104,9 @@ exports.getOrgMembers = onRequest(
     res.status(200).json({ members });
   }
 );
+
+// ─── Shift reminders (see shifts.js) ────────────────────────────────────────
+Object.assign(exports, shifts.shiftFunctions({ sendNotification }));
 
 // ─── Stripe payments (see stripe.js) ────────────────────────────────────────
 const stripePayments = require("./stripe");
