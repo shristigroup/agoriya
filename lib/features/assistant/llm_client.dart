@@ -1,4 +1,4 @@
-import 'package:firebase_ai/firebase_ai.dart';
+import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'assistant_models.dart';
 
@@ -17,41 +17,58 @@ abstract class LlmClient {
   void cancel();
 }
 
-/// Gemini through Firebase AI Logic (Gemini Developer API). The API key stays
-/// on Firebase's side; App Check (see main.dart) protects it from other apps.
-class FirebaseAiClient implements LlmClient {
+/// Gemini's REST API (generateContent), called straight from the app with the key
+/// and model name kept in Firestore (Config/assistant). The key goes in a header,
+/// never in the URL, and is scrubbed from any error text, so it cannot reach the
+/// chat or the logs.
+class GeminiClient implements LlmClient {
+  final String apiKey;
   http.Client? _inFlight;
+  GeminiClient(this.apiKey);
 
-  Schema _schema(ParamSpec p) {
-    switch (p.type) {
-      case ParamType.integer:
-        return Schema.integer(description: p.description);
-      case ParamType.number:
-        return Schema.number(description: p.description);
-      case ParamType.boolean:
-        return Schema.boolean(description: p.description);
-      case ParamType.stringList:
-        return Schema.array(
-            description: p.description, items: Schema.string());
-      case ParamType.string:
-        return Schema.string(description: p.description);
-    }
-  }
+  static const _types = {
+    ParamType.string: 'STRING',
+    ParamType.integer: 'INTEGER',
+    ParamType.number: 'NUMBER',
+    ParamType.boolean: 'BOOLEAN',
+    ParamType.stringList: 'ARRAY',
+  };
 
-  Content _content(Turn t) {
-    switch (t.role) {
-      case 'user':
-        return Content.text(t.text ?? '');
-      case 'tool':
-        return Content.functionResponse(t.toolName!, t.result ?? const {});
-      default:
+  Map<String, dynamic> _schema(ParamSpec p) => {
+        'type': _types[p.type],
+        'description': p.description,
+        if (p.type == ParamType.stringList) 'items': {'type': 'STRING'},
+      };
+
+  /// Our turns as Gemini contents. A model turn is sent back exactly as received
+  /// (it carries the model's thought signatures); the results of one round of
+  /// actions, and any run of owner messages, go in a single content.
+  List<Map<String, dynamic>> _contents(List<Turn> history) {
+    final out = <Map<String, dynamic>>[];
+    for (final t in history) {
+      if (t.role == 'model') {
         final raw = t.raw;
-        if (raw is Content) return raw;
-        return Content.model([
-          if (t.text != null && t.text!.isNotEmpty) TextPart(t.text!),
-          for (final c in t.calls) FunctionCall(c.name, c.args),
-        ]);
+        out.add(raw is Map<String, dynamic>
+            ? raw
+            : {
+                'role': 'model',
+                'parts': [
+                  if (t.text != null && t.text!.isNotEmpty) {'text': t.text},
+                  for (final c in t.calls) {'functionCall': {'name': c.name, 'args': c.args}},
+                ],
+              });
+        continue;
+      }
+      final part = t.role == 'tool'
+          ? {'functionResponse': {'name': t.toolName, 'response': t.result ?? const {}}}
+          : {'text': t.text ?? ''};
+      if (out.isNotEmpty && out.last['role'] == 'user') {
+        (out.last['parts'] as List).add(part);
+      } else {
+        out.add({'role': 'user', 'parts': [part]});
+      }
     }
+    return out;
   }
 
   @override
@@ -63,36 +80,51 @@ class FirebaseAiClient implements LlmClient {
   }) async {
     final client = _inFlight = _CancellableClient();
     try {
-      final generative = FirebaseAI.googleAI().generativeModel(
-        model: model,
-        systemInstruction: Content.system(systemPrompt),
-        httpClient: client,
-        tools: [
-          Tool.functionDeclarations([
-            for (final t in tools)
-              FunctionDeclaration(
-                t.name,
-                t.description,
-                parameters: {
-                  for (final e in t.params.entries) e.key: _schema(e.value)
-                },
-                optionalParameters: [
-                  for (final e in t.params.entries)
-                    if (!e.value.required) e.key
-                ],
-              ),
-          ]),
-        ],
+      final response = await client.post(
+        Uri.https('generativelanguage.googleapis.com', '/v1beta/models/$model:generateContent'),
+        headers: {'x-goog-api-key': apiKey, 'content-type': 'application/json'},
+        body: jsonEncode({
+          'systemInstruction': {'parts': [{'text': systemPrompt}]},
+          'contents': _contents(history),
+          'tools': [
+            {
+              'functionDeclarations': [
+                for (final t in tools)
+                  {
+                    'name': t.name,
+                    'description': t.description,
+                    if (t.params.isNotEmpty)
+                      'parameters': {
+                        'type': 'OBJECT',
+                        'properties': {for (final e in t.params.entries) e.key: _schema(e.value)},
+                        if (t.params.values.any((p) => p.required))
+                          'required': [for (final e in t.params.entries) if (e.value.required) e.key],
+                      },
+                  }
+              ],
+            }
+          ],
+        }),
       );
-      final response =
-          await generative.generateContent(history.map(_content).toList());
+      final body = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      if (response.statusCode != 200) {
+        final message = (body['error'] as Map?)?['message'] ?? 'no details';
+        throw Exception('Gemini ${response.statusCode}: $message'.replaceAll(apiKey, '***'));
+      }
+      final candidates = body['candidates'] as List? ?? const [];
+      final content = candidates.isEmpty
+          ? null
+          : Map<String, dynamic>.from((candidates.first as Map)['content'] as Map? ?? {});
+      final parts = [for (final p in (content?['parts'] as List? ?? const [])) p as Map];
       return Turn.model(
-        text: response.text,
+        text: parts.where((p) => p['text'] != null && p['thought'] != true).map((p) => p['text']).join(),
         calls: [
-          for (final c in response.functionCalls)
-            ToolCall(c.name, Map<String, dynamic>.from(c.args))
+          for (final p in parts)
+            if (p['functionCall'] != null)
+              ToolCall(p['functionCall']['name'] as String,
+                  Map<String, dynamic>.from(p['functionCall']['args'] as Map? ?? {}))
         ],
-        raw: response.candidates.isNotEmpty ? response.candidates.first.content : null,
+        raw: content,
       );
     } finally {
       if (identical(_inFlight, client)) _inFlight = null;

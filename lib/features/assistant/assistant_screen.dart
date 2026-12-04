@@ -55,6 +55,10 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
       if (mounted) setState(() => _error = 'The assistant is switched off for now.');
       return;
     }
+    if (config.apiKey == null) {
+      if (mounted) setState(() => _error = "The assistant isn't set up yet.");
+      return;
+    }
     final texts = await AssistantTexts.load();
     if (texts == null) {
       if (mounted) {
@@ -76,7 +80,7 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
           current: () => controller.chatStorage, onChanged: (l) => controller.setChatStorage(l)),
     ], texts);
     controller = AssistantController(
-      llm: FirebaseAiClient(),
+      llm: GeminiClient(config.apiKey!),
       store: store,
       chatStorage: level,
       config: config,

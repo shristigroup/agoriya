@@ -4,7 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 /// can change without an app release. Every field has a built-in default, so a
 /// missing or broken doc still gives a working assistant.
 class AssistantConfig {
-  static const String defaultModel = 'gemini-3.8-flash';
+  static const String defaultModel = 'gemini-3.5-flash-lite';
 
   final bool enabled;
   final int dailyCredits;
@@ -12,6 +12,10 @@ class AssistantConfig {
   final int callTimeoutSeconds;
   final int promptTimeoutSeconds;
   final String model;
+
+  /// The Gemini API key, kept in Config/assistant (see llm_client.dart). Without
+  /// it the assistant is unavailable.
+  final String? apiKey;
 
   /// Per-action kill switches: {shift_create: {enabled: false}}. The words
   /// describing each action are in the resource docs, not here.
@@ -24,6 +28,7 @@ class AssistantConfig {
     this.callTimeoutSeconds = 20,
     this.promptTimeoutSeconds = 45,
     this.model = defaultModel,
+    this.apiKey,
     this.actions = const {},
   });
 
@@ -43,6 +48,7 @@ class AssistantConfig {
       model: (m['model'] as String?)?.trim().isNotEmpty == true
           ? (m['model'] as String).trim()
           : defaultModel,
+      apiKey: (m['apiKey'] as String?)?.trim().isNotEmpty == true ? (m['apiKey'] as String).trim() : null,
       actions: m['actions'] is Map ? Map<String, dynamic>.from(m['actions']) : const {},
     );
   }

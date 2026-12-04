@@ -38,8 +38,8 @@ void main() async {
   ]);
 
   await Firebase.initializeApp();
-  // App Check proves requests come from this app (Play Integrity / App Attest).
-  // It guards the AI assistant's Gemini calls (Firebase AI Logic). Debug builds
+  // App Check proves requests come from this app (Play Integrity / App Attest), for
+  // Firebase services that enforce it. Debug builds
   // use the debug provider: register the token it prints in the Firebase
   // console (App Check > Apps > Manage debug tokens).
   try {
