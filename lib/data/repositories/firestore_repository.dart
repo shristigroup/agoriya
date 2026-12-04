@@ -186,6 +186,10 @@ class FirestoreRepository {
         tx.update(ref, {
           'stopTime': Timestamp.fromDate(stopTime),
           'isPunchedIn': false,
+          // A user's own punch-out of a session the watchdog had closed makes
+          // it a manual one: it must not be reopened by the server.
+          'autoClosedReason': FieldValue.delete(),
+          'autoClosedDetail': FieldValue.delete(),
           if (reason != null) 'punchOutReason': reason,
           if (anomaly != null) 'punchOutAnomaly': anomaly,
         });
@@ -218,6 +222,8 @@ class FirestoreRepository {
         'locations': locations,
         'stopTime': Timestamp.fromDate(stopTime),
         'isPunchedIn': false,
+        'autoClosedReason': FieldValue.delete(),
+        'autoClosedDetail': FieldValue.delete(),
         if (reason != null) 'punchOutReason': reason,
         if (anomaly != null) 'punchOutAnomaly': anomaly,
       });
