@@ -23,6 +23,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   final String userId;
 
   bool _snapping = false;
+  Completer<void>? _snapDone;
   bool _punchingOut = false;
 
   static const String _sizeLimitMessage =
@@ -510,12 +511,20 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   Future<void> _processBatch(Emitter<HomeState> emit,
       {bool forceSync = false, bool punchOut = false}) async {
     if (state is! HomeLoaded) return;
-    if (_snapping) return;
+    if (_snapping) {
+      // Punch-out must not skip its final sync: wait for the one running.
+      if (!punchOut) return;
+      while (_snapping) {
+        await _snapDone?.future;
+      }
+      if (state is! HomeLoaded) return;
+    }
 
     final current = state as HomeLoaded;
     if (current.tracking == null) return;
 
     _snapping = true;
+    _snapDone = Completer<void>();
     emit(current.copyWith(isSnapping: true));
 
     bool sizeLimitJustHit = false;
@@ -567,6 +576,8 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       }
     } finally {
       _snapping = false;
+      _snapDone?.complete();
+      _snapDone = null;
     }
 
     // sizeLimitJustHit comes from LocationSyncService, which computed it
