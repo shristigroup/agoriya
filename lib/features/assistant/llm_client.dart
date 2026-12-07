@@ -17,6 +17,32 @@ abstract class LlmClient {
   void cancel();
 }
 
+/// Gemini refused the call because a quota is used up (HTTP 429).
+class QuotaExceeded implements Exception {
+  /// A per-day quota; otherwise it frees up after [retryAfter].
+  final bool daily;
+  final Duration retryAfter;
+  const QuotaExceeded({required this.daily, required this.retryAfter});
+
+  /// From the `error` object of Gemini's reply: its details name the quota hit
+  /// (quotaId ...PerDay... or ...PerMinute...) and how long to wait (retryDelay).
+  factory QuotaExceeded.fromError(Map? error) {
+    var daily = false;
+    var seconds = 60;
+    for (final d in (error?['details'] as List? ?? const [])) {
+      for (final v in ((d as Map)['violations'] as List? ?? const [])) {
+        if ('${(v as Map)['quotaId']}'.contains('PerDay')) daily = true;
+      }
+      final delay = double.tryParse('${d['retryDelay']}'.replaceAll('s', ''));
+      if (delay != null) seconds = delay.ceil();
+    }
+    return QuotaExceeded(daily: daily, retryAfter: Duration(seconds: seconds));
+  }
+
+  @override
+  String toString() => 'Gemini 429: ${daily ? 'daily' : 'short-term'} quota used up';
+}
+
 /// Gemini's REST API (generateContent), called straight from the app with the key
 /// and model name kept in Firestore (Config/assistant). The key goes in a header,
 /// never in the URL, and is scrubbed from any error text, so it cannot reach the
@@ -107,6 +133,7 @@ class GeminiClient implements LlmClient {
         }),
       );
       final body = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      if (response.statusCode == 429) throw QuotaExceeded.fromError(body['error'] as Map?);
       if (response.statusCode != 200) {
         final message = (body['error'] as Map?)?['message'] ?? 'no details';
         throw Exception('Gemini ${response.statusCode}: $message'.replaceAll(apiKey, '***'));

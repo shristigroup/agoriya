@@ -227,7 +227,7 @@ class AssistantController extends ChangeNotifier {
       if (!allowed) {
         creditsLeft = 0;
         _truncate(afterUser);
-        final reset = _resetTimeLocal();
+        final reset = _localTimeOfUtcHour(0);
         _say(calls == 0
             ? "You've used all of today's AI credits. They reset at $reset your time "
                 '(00:00 UTC), so please come back tomorrow.'
@@ -255,6 +255,11 @@ class AssistantController extends ChangeNotifier {
         _truncate(afterUser);
         _say('That took too long. Please try again.');
         _logUnhandled('error', userText, 'call_timeout');
+        return;
+      } on QuotaExceeded catch (q) {
+        _truncate(afterUser);
+        _say(_quotaMessage(q));
+        _logUnhandled('error', userText, q.toString());
         return;
       } catch (e) {
         _truncate(afterUser);
@@ -396,11 +401,30 @@ class AssistantController extends ChangeNotifier {
         'Now: ${t.year}-${two(t.month)}-${two(t.day)} ${two(t.hour)}:${two(t.minute)} there.]';
   }
 
-  /// When the credits reset (00:00 UTC), on the owner's clock, as HH:mm.
-  String _resetTimeLocal() {
+  /// The next time it is [hour]:00 UTC, on the owner's clock, as HH:mm.
+  String _localTimeOfUtcHour(int hour) {
     final n = _now().toUtc();
-    final reset = DateTime.utc(n.year, n.month, n.day + 1).toLocal();
-    return '${reset.hour.toString().padLeft(2, '0')}:${reset.minute.toString().padLeft(2, '0')}';
+    var at = DateTime.utc(n.year, n.month, n.day, hour);
+    if (!at.isAfter(n)) at = at.add(const Duration(days: 1));
+    final t = at.toLocal();
+    return '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+  }
+
+  /// Gemini's daily quotas reset at midnight US Pacific time, which has always
+  /// passed by 08:00 UTC.
+  String _quotaMessage(QuotaExceeded q) {
+    if (q.daily) {
+      return "TrackBot's free AI quota for today is used up. You can resume after "
+          '${_localTimeOfUtcHour(8)} your time. If you would like to use your own Gemini '
+          'API key instead, write to developer@shristigroup.com.';
+    }
+    final s = q.retryAfter.inSeconds;
+    final wait = s <= 90
+        ? 'a minute'
+        : s < 5400
+            ? 'about ${(s / 60).ceil()} minutes'
+            : 'about ${(s / 3600).ceil()} hours';
+    return "TrackBot's free AI quota is used up for now. You can resume in $wait.";
   }
 
   List<ToolSpec> _toolSpecs() => [..._actions.values, cannotHelp];
