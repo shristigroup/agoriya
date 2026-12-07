@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'core/theme/app_theme.dart';
 import 'data/local/local_storage_service.dart';
@@ -38,22 +36,6 @@ void main() async {
   ]);
 
   await Firebase.initializeApp();
-  // App Check proves requests come from this app (Play Integrity / App Attest), for
-  // Firebase services that enforce it. Debug builds
-  // use the debug provider: register the token it prints in the Firebase
-  // console (App Check > Apps > Manage debug tokens).
-  try {
-    await FirebaseAppCheck.instance.activate(
-      providerAndroid: kDebugMode
-          ? const AndroidDebugProvider()
-          : const AndroidPlayIntegrityProvider(),
-      providerApple: kDebugMode
-          ? const AppleDebugProvider()
-          : const AppleAppAttestWithDeviceCheckFallbackProvider(),
-    );
-  } catch (e) {
-    debugPrint('[AppCheck] activate failed: $e');
-  }
   await LocalStorageService.init();
   await LocationTrackingService.initialize();
   await NotificationService.initialize();

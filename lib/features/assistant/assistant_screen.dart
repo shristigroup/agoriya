@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/notification_service.dart';
 import '../../data/local/local_storage_service.dart';
@@ -49,6 +50,16 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
     if (user == null || (user.code ?? '').isEmpty) {
       setState(() => _error = 'The assistant needs an organisation.');
       return;
+    }
+    if (!LocalStorageService.hasAiConsent(user.id)) {
+      // Nothing is loaded or sent until they agree (Apple guideline 5.1.2(i)).
+      await WidgetsBinding.instance.endOfFrame; // a dialog needs the screen built
+      if (!mounted) return;
+      if (await _askConsent() != true) {
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
+      await LocalStorageService.saveAiConsent(user.id);
     }
     final config = await AssistantConfig.load();
     if (!config.enabled) {
@@ -127,6 +138,32 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
           {'type': 'assistant'});
     });
   }
+
+  Future<bool?> _askConsent() => showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Before you use AI assist'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text(
+                  "AI assist uses Google's Gemini AI. What you type, and the team "
+                  'information it looks up to answer you (such as names, shifts, attendance '
+                  'and places), is sent to Google. Place searches go to OpenStreetMap.\n\n'
+                  'Do you agree?'),
+              TextButton(
+                onPressed: () => launchUrl(Uri.parse('https://tf.shristigroup.com/privacy/'),
+                    mode: LaunchMode.externalApplication),
+                child: const Text('Privacy Policy'),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Agree')),
+          ],
+        ),
+      );
 
   void _onChange() {
     final c = _c;
