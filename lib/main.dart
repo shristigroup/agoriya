@@ -65,6 +65,8 @@ void _handleNotificationTap(Map<String, dynamic> data) {
         _navigateToVisitDetail(nav, targetUserId, visitId);
       }
       break;
+    case 'punch_in':
+    case 'resume':
     case 'punch_out':
       if (targetUserId != null) {
         _navigateToUserHome(nav, targetUserId);

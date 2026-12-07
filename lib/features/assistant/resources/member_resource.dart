@@ -68,6 +68,11 @@ ResourceDef memberResource(AssistantData data, {required String ownerId}) {
               await data.deleteMember(member.id);
             } on AccountHasReportsException {
               throw Exception('${member.name} still has people reporting to them, so they cannot be deleted.');
+            } catch (e) {
+              if (e.toString().contains('403')) {
+                throw Exception('Not allowed: you can only delete people who report to you.');
+              }
+              rethrow;
             }
             return 'Deleted ${member.name}.';
           },

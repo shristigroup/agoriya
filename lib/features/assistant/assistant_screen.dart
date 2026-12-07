@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/notification_service.dart';
 import '../../data/local/local_storage_service.dart';
+import '../../data/repositories/firestore_repository.dart';
 import '../../services/device_timezone.dart';
 import 'assistant_config.dart';
 import 'assistant_controller.dart';
@@ -13,6 +14,7 @@ import 'assistant_texts.dart';
 import 'resources/privacy_resource.dart';
 import 'resources/attendance_resource.dart';
 import 'resources/member_resource.dart';
+import 'resources/notification_resource.dart';
 import 'resources/shift_resource.dart';
 import 'assistant_data.dart';
 import 'assistant_models.dart';
@@ -20,7 +22,7 @@ import 'assistant_store.dart';
 import 'llm_client.dart';
 import 'pick_place_screen.dart';
 
-/// The owner's AI assistant: a chat that can manage shifts and look at the
+/// The AI assistant: a chat that can manage shifts and look at the
 /// team. Reads run at once; every change shows a card to confirm.
 class AssistantScreen extends StatefulWidget {
   const AssistantScreen({super.key});
@@ -81,14 +83,25 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
       return;
     }
     final zone = await DeviceTimezone.get() ?? 'UTC';
-    final data = FirestoreAssistantData(user);
+    // What this person may do, and how many credits they get.
+    var me = user;
+    var ownsCode = false;
+    try {
+      final repo = FirestoreRepository();
+      me = await repo.getUserById(user.id) ?? user;
+      ownsCode = (await repo.getOrgCode(user.code!))?.ownerId == user.id;
+    } catch (_) {}
+    final data = FirestoreAssistantData(me);
     final store = FirestoreAssistantStore(user.id);
     final level = await store.readChatStorage();
     late final AssistantController controller;
     final built = buildAssistant([
-      shiftResource(data, ownerTimezone: zone, pickOnMap: _pickOnMap),
+      shiftResource(data, ownerTimezone: zone, pickOnMap: _pickOnMap, canEdit: ownsCode),
       memberResource(data, ownerId: user.id),
       attendanceResource(data),
+      notificationResource(
+          read: () => FirestoreRepository().getTeamNotifications(user.id),
+          write: (level) => FirestoreRepository().setTeamNotifications(user.id, level)),
       privacyResource(store,
           current: () => controller.chatStorage, onChanged: (l) => controller.setChatStorage(l)),
     ], texts);
@@ -96,7 +109,7 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
       llm: GeminiClient(config.apiKey!),
       store: store,
       chatStorage: level,
-      config: config,
+      config: config.withDailyCredits(AssistantConfig.creditsFor(me.reportIds.length)),
       ownerTimezone: zone,
       actions: built.actions,
       systemPrompt: built.systemPrompt,

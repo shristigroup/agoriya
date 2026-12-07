@@ -20,7 +20,9 @@ int? parseHhmm(String? s) {
 /// owner's own pin (referred to by id), so the model cannot invent coordinates. The words that describe
 /// all this to the model are in seed_data/shift.json.
 ResourceDef shiftResource(AssistantData data,
-    {required String ownerTimezone, Future<LatLng?> Function()? pickOnMap}) {
+    {required String ownerTimezone,
+    Future<LatLng?> Function()? pickOnMap,
+    bool canEdit = true}) {
   final places = <String, PlaceResult>{};
   var placeCounter = 0;
 
@@ -121,7 +123,7 @@ ResourceDef shiftResource(AssistantData data,
 
   const str = ParamSpec(ParamType.string, required: false);
 
-  return ResourceDef('shift', [
+  final actions = [
     AssistantAction(
       name: 'list',
       run: (_) async {
@@ -464,5 +466,19 @@ ResourceDef shiftResource(AssistantData data,
         ));
       },
     ),
+  ];
+  if (canEdit) return ResourceDef('shift', actions);
+  const anyone = {'list', 'find_place', 'show_place'};
+  return ResourceDef('shift', [
+    for (final a in actions)
+      anyone.contains(a.name)
+          ? a
+          : AssistantAction(
+              name: a.name,
+              params: a.params,
+              run: (_) async => const ActionOutcome.error(
+                  "Not allowed: only the organisation's owner can create, change or delete "
+                  'shifts and choose who is on them.'),
+            ),
   ]);
 }

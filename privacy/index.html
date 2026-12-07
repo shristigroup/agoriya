@@ -204,13 +204,15 @@
           last known location with the shift's place (if the shift has one) and
           your punch time with the shift's start and end. If you are late, early, or
           far from the place, that is saved with the session and shown to your
-          manager and in your history. You also get reminders to punch in and out.
+          manager and in your history. You also get reminders to punch in and out, and your manager is told if you
+          have not punched in or out after a reminder is due. Your notification
+          setting is saved with your profile.
         </p>
 
-        <h3>AI assistant (organization owners)</h3>
+        <h3>AI assistant</h3>
         <p>
-          Organization owners can use an AI assistant to manage shifts and look at
-          their team. What you type, and the information the assistant looks up to
+          You can use an AI assistant to look at shifts and at your team, and, if you
+          own the organization, to manage shifts. What you type, and the information the assistant looks up to
           answer you (for example team members' names, shift details, and attendance
           summaries), is sent to Google's Gemini service to produce the reply. If you
           ask it to find a place, the place name and your approximate location are
@@ -242,7 +244,7 @@
           <li>To record client visits, including location and any attached notes or receipts.</li>
           <li>To notify you and your manager of relevant attendance and visit events.</li>
           <li>To remind you to punch in and out for your shift, and to flag punches that are late, early, or far from the shift's place.</li>
-          <li>To answer organization owners' questions and carry out their requests through the AI assistant, and to look into problems with it using saved chats.</li>
+          <li>To answer users' questions and carry out their requests through the AI assistant, and to look into problems with it using saved chats.</li>
           <li>To automatically close out a session and notify you if location data stops being received for an extended period (e.g. connectivity loss), so attendance records stay accurate.</li>
         </ul>
       </section>
@@ -253,8 +255,8 @@
         <ul>
           <li><strong>Google Firebase / Google Cloud</strong> — authentication, database (Firestore), file storage, push notifications, and server-side logic. Firebase infrastructure for TrackFolks is hosted in Google Cloud's Mumbai (India) region.</li>
           <li><strong>OSRM (Open Source Routing Machine)</strong> — recorded GPS coordinates are sent to the public OSRM routing service to snap raw location points to roads for accurate map display. This request contains coordinates and timestamps only — no name, phone number, or other identifying account information is included in these requests.</li>
-          <li><strong>Google Gemini</strong> — processes what an owner types into the AI assistant and the team information the assistant looks up to answer, as described under "AI assistant" above. Google handles this under its own terms for the Gemini API.</li>
-          <li><strong>OpenStreetMap (Nominatim)</strong> — when an owner asks the assistant to find a place, the place name and an approximate location are sent to this public search service. No name, phone number, or account information is included.</li>
+          <li><strong>Google Gemini</strong> — processes what a user types into the AI assistant and the team information the assistant looks up to answer, as described under "AI assistant" above. Google handles this under its own terms for the Gemini API.</li>
+          <li><strong>OpenStreetMap (Nominatim)</strong> — when you search for a place in the assistant or on its map, the place name and an approximate location are sent to this public search service. No name, phone number, or account information is included.</li>
         </ul>
         <div class="note">
           We do not sell your data, and we do not share it with advertisers or data

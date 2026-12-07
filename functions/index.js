@@ -34,7 +34,7 @@ const AUTO_CLOSE_COLLAPSE_ID = "auto_punch_out";
 // `data.collapseKey` (optional) sets the tag explicitly, for example one
 // shift reminder per shift per day.
 async function sendNotification(token, title, body, data = {}) {
-  if (!token) return;
+  if (!token) return false;
   try {
     const { collapseKey, ...payload } = data;
     data = payload;
@@ -58,9 +58,20 @@ async function sendNotification(token, title, body, data = {}) {
         payload: { aps: { sound: "default" } },
       },
     });
+    return true;
   } catch (err) {
     console.error("FCM send error:", err.message);
+    return false;
   }
+}
+
+// ─── Helper: what a manager's teamNotifications setting lets through ─────────
+// "all" (default), "anomaly" (only the unusual: late, early, far, automatic
+// punch-out and resume) or "none". Returns the text to send, or null for nothing.
+function teamBody(manager, body, unusual) {
+  const level = manager.teamNotifications || "all";
+  if (level === "none" || (level === "anomaly" && !unusual)) return null;
+  return unusual ? body : `${body}\nDisable team activity notifications in Track Bot`;
 }
 
 // ─── Helper: get direct manager of a user ────────────────────────────────────
@@ -128,10 +139,12 @@ exports.onTrackingWrite = onDocumentWritten(
       // The phone records an anomaly (late, far from the shift's location) in
       // the same write that creates the session.
       const anomaly = shifts.anomalyText(after.punchInAnomaly);
+      const text = teamBody(manager, anomaly ? `Started work (${anomaly})` : "Started work", !!anomaly);
+      if (!text) return;
       await sendNotification(
         managerToken,
         `${userName} punched in`,
-        anomaly ? `Started work (${anomaly})` : "Started work",
+        text,
         {
           type: "punch_in",
           targetUserId: userId,
@@ -146,10 +159,12 @@ exports.onTrackingWrite = onDocumentWritten(
       const { title, body } = resumeMessage({
         userName, autoResumed: isAutoResume(before, after),
       });
+      const text = teamBody(manager, body, !!before.autoClosedReason);
+      if (!text) return;
       await sendNotification(
         managerToken,
         title,
-        body,
+        text,
         {
           type: "resume",
           targetUserId: userId,
@@ -169,10 +184,13 @@ exports.onTrackingWrite = onDocumentWritten(
       const { title, body } = punchOutMessage({
         userName, autoClosed: !!after.autoClosedReason, durationText,
       });
+      const text = teamBody(manager, anomaly ? `${body} (${anomaly})` : body,
+        !!anomaly || !!after.autoClosedReason);
+      if (!text) return;
       await sendNotification(
         managerToken,
         title,
-        anomaly ? `${body} (${anomaly})` : body,
+        text,
         {
           type: "punch_out",
           targetUserId: userId,
@@ -207,10 +225,12 @@ exports.onVisitWrite = onDocumentWritten(
 
     // New visit created = check-in
     if (!before) {
+      const text = teamBody(manager, `At ${clientName} — ${after.location || ""}`, false);
+      if (!text) return;
       await sendNotification(
         managerToken,
         `${userName} checked in`,
-        `At ${clientName} — ${after.location || ""}`,
+        text,
         {
           type: "check_in",
           targetUserId: userId,
@@ -225,10 +245,12 @@ exports.onVisitWrite = onDocumentWritten(
     const hadCheckout = before.checkoutTimestamp;
     const hasCheckout = after.checkoutTimestamp;
     if (!hadCheckout && hasCheckout) {
+      const text = teamBody(manager, `From ${clientName}`, false);
+      if (!text) return;
       await sendNotification(
         managerToken,
         `${userName} checked out`,
-        `From ${clientName}`,
+        text,
         {
           type: "check_out",
           targetUserId: userId,

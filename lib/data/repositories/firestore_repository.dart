@@ -448,6 +448,13 @@ class FirestoreRepository {
     await _users.doc(userId).update(info);
   }
   // ─── Org Codes ───────────────────────────────────────────────────────────
+  /// Which team activity notifications this manager gets: all, anomaly or none.
+  Future<String> getTeamNotifications(String userId) async =>
+      ((await _users.doc(userId).get()).data() as Map?)?['teamNotifications'] as String? ?? 'all';
+
+  Future<void> setTeamNotifications(String userId, String level) =>
+      _users.doc(userId).update({'teamNotifications': level});
+
   CollectionReference get _codes =>
       _db.collection(AppConstants.codesCollection);
 

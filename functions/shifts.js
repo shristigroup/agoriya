@@ -190,11 +190,35 @@ function makeShiftData(db) {
         .select("isPunchedIn").get();
       return snap.docs.map((d) => ({ id: d.id, isPunchedIn: d.get("isPunchedIn") === true }));
     },
-    async getToken(userId) {
-      const u = await db.collection("Users").doc(userId).get();
-      return (u.exists && u.data().fcmToken) || null;
+    async getUser(userId) {
+      const u = (await db.collection("Users").doc(userId).get()).data() || {};
+      return {
+        token: u.fcmToken || null,
+        name: `${u.firstName || ""} ${u.lastName || ""}`.trim() || userId,
+        managerId: u.managerId || null,
+      };
     },
   };
+}
+
+// A message in someone's Track Bot chat, plus a push that opens it. [id] makes it
+// once only: false if it is already there.
+async function postNotice(db, send, { userId, id, text, title, body, now }) {
+  const day = now.toISOString().slice(0, 10);
+  try {
+    await db.doc(`AssistantLogs/${userId}/Dates/${day}/Messages/${id}`).create({
+      at: admin.firestore.Timestamp.fromDate(now),
+      kind: "notice",
+      data: { text },
+      expireAt: admin.firestore.Timestamp.fromMillis(Date.parse(`${day}T00:00:00Z`) + 36 * 3600000),
+    });
+  } catch (e) {
+    if (e.code === 6 || /already exists/i.test(e.message)) return false;
+    throw e;
+  }
+  const token = (await db.doc(`Users/${userId}`).get()).get("fcmToken");
+  if (token) await send(token, title, body, { type: "assistant", collapseKey: id });
+  return true;
 }
 
 // Tells a code's owner that reminders could not be scheduled: a notice in their
@@ -207,29 +231,15 @@ function makeOwnerNotice(db, send, log = console) {
     try {
       const owner = (await db.doc(`Codes/${code}`).get()).get("userId");
       if (!owner) return false;
-      const day = now.toISOString().slice(0, 10);
-      const id = `reminder_failed-${code}`;
-      try {
-        await db.doc(`AssistantLogs/${owner}/Dates/${day}/Messages/${id}`).create({
-          at: admin.firestore.Timestamp.fromDate(now),
-          kind: "notice",
-          data: {
-            text: `Reminders for the "${shift.name || "unnamed"}" shift could not be scheduled ` +
-              `(${String(err.message).slice(0, 200)}). Staff may not get their punch in/out reminders.`,
-          },
-          expireAt: admin.firestore.Timestamp.fromMillis(Date.parse(`${day}T00:00:00Z`) + 36 * 3600000),
-        });
-      } catch (e) {
-        if (e.code === 6 || /already exists/i.test(e.message)) return false;
-        throw e;
-      }
-      const u = await db.doc(`Users/${owner}`).get();
-      const token = u.exists && u.get("fcmToken");
-      if (token) {
-        await send(token, "Shift reminders need attention",
-          "Open the assistant to see what happened.", { type: "assistant", collapseKey: id });
-      }
-      return true;
+      return await postNotice(db, send, {
+        userId: owner,
+        id: `reminder_failed-${code}`,
+        text: `Reminders for the "${shift.name || "unnamed"}" shift could not be scheduled ` +
+          `(${String(err.message).slice(0, 200)}). Staff may not get their punch in/out reminders.`,
+        title: "Shift reminders need attention",
+        body: "Open the assistant to see what happened.",
+        now,
+      });
     } catch (e) {
       log.error(`[shifts] could not notify owner of ${code}:`, e.message);
       return false;
@@ -237,9 +247,23 @@ function makeOwnerNotice(db, send, log = console) {
   };
 }
 
+// What a manager is told about their own people after the reminders went out.
+function summaryText({ shift, kind, people }) {
+  const names = (list) => list.slice(0, 20).map((p) => p.name).join(", ") +
+    (list.length > 20 ? ` and ${list.length - 20} more` : "");
+  const reached = people.filter((p) => p.reached);
+  const missed = people.filter((p) => !p.reached);
+  return `${shift.name ? `${shift.name} shift` : "Shift"} punch-${kind} reminder ` +
+    (reached.length ? `sent after ${remindAfter(shift)} minutes: ${names(reached)}.` :
+      `due after ${remindAfter(shift)} minutes.`) +
+    (missed.length ? ` Couldn't reach: ${names(missed)}.` : "");
+}
+
 // The Cloud Task for one reminder: notify the shift's people who need it.
 // Returns how many were notified.
-async function runShiftReminder({ data, getShift, getSessions, getToken, send, log = console }) {
+async function runShiftReminder({
+  data, getShift, getSessions, getUser, send, notifyManager = async () => {}, log = console,
+}) {
   const { code, shiftId, kind, date, expectedAt } = data;
   const shift = await getShift(code, shiftId);
   if (!shift) return 0;
@@ -256,29 +280,47 @@ async function runShiftReminder({ data, getShift, getSessions, getToken, send, l
     const sessions = await getSessions(userId, since);
     const open = sessions.some((s) => s.isPunchedIn);
     const today = sessions.some((s) => s.id.startsWith(date));
-    if (kind === "in" ? (open || today) : !open) return 0;
-    const token = await getToken(userId);
-    if (!token) return 0;
-    await send(token, title, body, {
-      type: "shift",
-      kind,
-      shiftId,
-      date,
-      collapseKey: `shift-${shiftId}-${date}-${kind}`,
-    });
-    return 1;
+    if (kind === "in" ? (open || today) : !open) return null;
+    const user = await getUser(userId);
+    let reached = false;
+    if (user.token) {
+      const text = user.managerId ? `${body} Your manager has been told.` : body;
+      reached = (await send(user.token, title, text, {
+        type: "shift",
+        kind,
+        shiftId,
+        date,
+        collapseKey: `shift-${shiftId}-${date}-${kind}`,
+      })) !== false;
+    }
+    return { name: user.name, managerId: user.managerId, reached };
   };
 
   const ids = shift.userIds || [];
-  let sent = 0;
+  const pending = []; // those who had not punched
   for (let i = 0; i < ids.length; i += 10) {
     const results = await Promise.all(ids.slice(i, i + 10).map((u) =>
       remind(u).catch((err) => {
         log.error(`[shifts] reminder failed for ${u}:`, err.message);
-        return 0;
+        return null;
       })));
-    sent += results.reduce((a, b) => a + b, 0);
+    pending.push(...results.filter(Boolean));
   }
+  const byManager = new Map();
+  for (const p of pending) {
+    if (p.managerId) byManager.set(p.managerId, [...(byManager.get(p.managerId) || []), p]);
+  }
+  for (const [managerId, people] of byManager) {
+    const text = summaryText({ shift, kind, people });
+    await notifyManager({
+      userId: managerId,
+      id: `summary-${shiftId}-${expectedAt}-${kind}`, // a moved shift gets a new one
+      title: `${shift.name ? `${shift.name} shift` : "Shift"}: not punched ${kind}`,
+      text,
+      body: text,
+    }).catch((err) => log.error(`[shifts] summary for ${managerId} failed:`, err.message));
+  }
+  const sent = pending.filter((p) => p.reached).length;
   log.log(`[shifts] ${kind} reminder for ${code}/${shiftId}: ${sent} of ${ids.length} notified`);
   return sent;
 }
@@ -329,7 +371,12 @@ function shiftFunctions({ sendNotification }) {
         rateLimits: { maxConcurrentDispatches: 5 },
       },
       async (req) => {
-        await runShiftReminder({ data: req.data, ...makeShiftData(db), send: sendNotification });
+        await runShiftReminder({
+          data: req.data,
+          ...makeShiftData(db),
+          send: sendNotification,
+          notifyManager: (notice) => postNotice(db, sendNotification, { ...notice, now: new Date() }),
+        });
       }
     ),
   };

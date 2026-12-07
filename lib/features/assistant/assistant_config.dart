@@ -41,7 +41,6 @@ class AssistantConfig {
 
     return AssistantConfig(
       enabled: m['enabled'] as bool? ?? true,
-      dailyCredits: intOr('dailyCredits', 100, min: 0),
       maxCallsPerPrompt: intOr('maxCallsPerPrompt', 6),
       callTimeoutSeconds: intOr('callTimeoutSeconds', 20),
       promptTimeoutSeconds: intOr('promptTimeoutSeconds', 45),
@@ -52,6 +51,21 @@ class AssistantConfig {
       actions: m['actions'] is Map ? Map<String, dynamic>.from(m['actions']) : const {},
     );
   }
+
+  /// 10 a day for each person below them (direct and indirect), from 10 to 100.
+  /// firestore.rules only enforces the 100.
+  static int creditsFor(int reports) => (10 * reports).clamp(10, 100);
+
+  AssistantConfig withDailyCredits(int credits) => AssistantConfig(
+        enabled: enabled,
+        dailyCredits: credits,
+        maxCallsPerPrompt: maxCallsPerPrompt,
+        callTimeoutSeconds: callTimeoutSeconds,
+        promptTimeoutSeconds: promptTimeoutSeconds,
+        model: model,
+        apiKey: apiKey,
+        actions: actions,
+      );
 
   bool actionEnabled(String name) {
     final a = actions[name];

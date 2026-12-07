@@ -65,8 +65,6 @@ class _HomeScreenState extends State<HomeScreen>
     return LocalStorageService.getUser()?.id ?? '';
   }
 
-  bool _isOwner = false;
-
   @override
   void initState() {
     super.initState();
@@ -78,19 +76,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (!_isReadOnly) {
       _checkNotificationPermission();
       ShiftActionBus.pending.addListener(_onShiftAction);
-      _loadIsOwner();
     }
-  }
-
-  /// Only the owner of the organisation gets Track Bot in the menu.
-  Future<void> _loadIsOwner() async {
-    final user = LocalStorageService.getUser();
-    final code = user?.code;
-    if (code == null || code.isEmpty) return;
-    try {
-      final org = await FirestoreRepository().getOrgCode(code);
-      if (mounted && org?.ownerId == user!.id) setState(() => _isOwner = true);
-    } catch (_) {}
   }
 
   /// A tapped shift reminder: open the punch-in or punch-out flow, if it still
@@ -1021,15 +1007,14 @@ class _HomeScreenState extends State<HomeScreen>
                         Text('People Under Me'),
                       ]),
                     ),
-                    if (_isOwner)
-                      const PopupMenuItem(
-                        value: 'track_bot',
-                        child: Row(children: [
-                          Icon(Icons.smart_toy_outlined, size: 18, color: AppTheme.primary),
-                          SizedBox(width: 10),
-                          Text('Track Bot'),
-                        ]),
-                      ),
+                    const PopupMenuItem(
+                      value: 'track_bot',
+                      child: Row(children: [
+                        Icon(Icons.smart_toy_outlined, size: 18, color: AppTheme.primary),
+                        SizedBox(width: 10),
+                        Text('Track Bot'),
+                      ]),
+                    ),
                     const PopupMenuItem(
                       value: 'logout',
                       child: Row(children: [

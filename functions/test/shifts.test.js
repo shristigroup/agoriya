@@ -89,7 +89,7 @@ function fakes({ shift, sessions = {}, tokens = {} }) {
     deps: {
       getShift: async () => shift,
       getSessions: async (u) => { if (sessions[u] instanceof Error) throw sessions[u]; return sessions[u] || []; },
-      getToken: async (u) => (u in tokens ? tokens[u] : `token-${u}`),
+      getUser: async (u) => ({ token: u in tokens ? tokens[u] : `token-${u}`, name: u, managerId: null }),
       send: async (token, title, body, data) => sent.push({ token, title, body, data }),
       log: quiet,
     },

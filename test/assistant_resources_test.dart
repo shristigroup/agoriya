@@ -9,6 +9,7 @@ import 'package:agoriya/features/assistant/assistant_texts.dart';
 import 'package:agoriya/features/assistant/resources/attendance_resource.dart';
 import 'package:agoriya/features/assistant/assistant_store.dart';
 import 'package:agoriya/features/assistant/resources/member_resource.dart';
+import 'package:agoriya/features/assistant/resources/notification_resource.dart';
 import 'package:agoriya/features/assistant/resources/privacy_resource.dart';
 import 'package:agoriya/features/assistant/resources/shift_resource.dart';
 
@@ -30,6 +31,7 @@ AssistantTexts repoTexts() {
 
 List<ResourceDef> resourcesFor(FakeData d, {FakeStore? storage, void Function(ChatStorage)? onChanged}) => [
       shiftResource(d, ownerTimezone: 'Asia/Kolkata'),
+      notificationResource(read: () async => 'all', write: (_) async {}),
       memberResource(d, ownerId: 'owner'),
       attendanceResource(d),
       privacyResource(storage ?? FakeStore(),

@@ -85,7 +85,7 @@ service cloud.firestore {
 
     // The daily AI credit limit, editable in Config/assistant without a deploy.
     function assistantLimit() {
-      return get(/databases/$(database)/documents/Config/assistant).data.get('dailyCredits', 100);
+      return 100; // the app gives each person fewer, by how many report to them
     }
 
     // ─── Codes — public read; the doc itself is written via CF only ──────────

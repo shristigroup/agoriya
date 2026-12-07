@@ -94,13 +94,11 @@ test("credits cannot jump by more than one, start above one, or go down", async 
   await assertFails(updateDoc(usage("owner"), { credits: 1 }));
 });
 
-test("credits stop at the limit in Config/assistant, and a changed limit applies at once", async () => {
-  await assertSucceeds(setDoc(usage("owner"), { credits: 1 }));
-  await assertSucceeds(updateDoc(usage("owner"), { credits: 2 }));
-  await assertSucceeds(updateDoc(usage("owner"), { credits: 3 }));
-  await assertFails(updateDoc(usage("owner"), { credits: 4 }));
-  await env.withSecurityRulesDisabled(async (ctx) => updateDoc(doc(ctx.firestore(), "Config/assistant"), { dailyCredits: 5 }));
-  await assertSucceeds(updateDoc(usage("owner"), { credits: 4 }));
+test("credits stop at 100 a day", async () => {
+  await env.withSecurityRulesDisabled(async (ctx) =>
+    setDoc(doc(ctx.firestore(), `AssistantLogs/owner/Dates/${utcDay()}`), { credits: 99 }));
+  await assertSucceeds(updateDoc(usage("owner"), { credits: 100 }));
+  await assertFails(updateDoc(usage("owner"), { credits: 101 }));
 });
 
 test("only today's usage doc can be written", async () => {
