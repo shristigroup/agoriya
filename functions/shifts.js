@@ -248,15 +248,21 @@ function makeOwnerNotice(db, send, log = console) {
 }
 
 // What a manager is told about their own people after the reminders went out.
-function summaryText({ shift, kind, people }) {
+function summary({ shift, kind, people }) {
   const names = (list) => list.slice(0, 20).map((p) => p.name).join(", ") +
     (list.length > 20 ? ` and ${list.length - 20} more` : "");
+  const count = (list) => `${list.length} ${list.length === 1 ? "person" : "people"}`;
   const reached = people.filter((p) => p.reached);
   const missed = people.filter((p) => !p.reached);
-  return `${shift.name ? `${shift.name} shift` : "Shift"} punch-${kind} reminder ` +
-    (reached.length ? `sent after ${remindAfter(shift)} minutes: ${names(reached)}.` :
-      `due after ${remindAfter(shift)} minutes.`) +
-    (missed.length ? ` Couldn't reach: ${names(missed)}.` : "");
+  const label = shift.name ? `${shift.name} shift` : "Shift";
+  const rest = (reached.length ? ` reminder sent to: ${names(reached)}.` : " reminder.") +
+    (missed.length ? ` Could not reach: ${names(missed)}.` : "");
+  return {
+    title: reached.length ? `Punch-${kind} reminder sent to ${count(reached)}` :
+      `Punch-${kind} reminder: could not reach ${count(missed)}`,
+    body: label + rest, // the push; its title already says in or out
+    text: `${label} punch-${kind}${rest}`, // the chat message
+  };
 }
 
 // The Cloud Task for one reminder: notify the shift's people who need it.
@@ -311,13 +317,10 @@ async function runShiftReminder({
     if (p.managerId) byManager.set(p.managerId, [...(byManager.get(p.managerId) || []), p]);
   }
   for (const [managerId, people] of byManager) {
-    const text = summaryText({ shift, kind, people });
     await notifyManager({
       userId: managerId,
       id: `summary-${shiftId}-${expectedAt}-${kind}`, // a moved shift gets a new one
-      title: `${shift.name ? `${shift.name} shift` : "Shift"}: not punched ${kind}`,
-      text,
-      body: text,
+      ...summary({ shift, kind, people }),
     }).catch((err) => log.error(`[shifts] summary for ${managerId} failed:`, err.message));
   }
   const sent = pending.filter((p) => p.reached).length;

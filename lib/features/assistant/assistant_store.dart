@@ -30,7 +30,8 @@ enum ChatStorage {
 class ChatEvent {
   final String kind;
   final Map<String, dynamic> data;
-  const ChatEvent(this.kind, this.data);
+  final DateTime? at;
+  const ChatEvent(this.kind, this.data, [this.at]);
 }
 
 /// Everything the assistant keeps per user, under AssistantLogs/{user}: the
@@ -110,7 +111,8 @@ class FirestoreAssistantStore implements AssistantStore {
     final snap = await _day.collection('Messages').orderBy('at').get();
     return [
       for (final d in snap.docs)
-        ChatEvent(d['kind'] as String, Map<String, dynamic>.from(d['data'] as Map? ?? {}))
+        ChatEvent(d['kind'] as String, Map<String, dynamic>.from(d['data'] as Map? ?? {}),
+            (d['at'] as Timestamp?)?.toDate())
     ];
   }
 }

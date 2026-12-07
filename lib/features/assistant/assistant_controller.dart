@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import '../../core/utils/app_utils.dart';
 import 'assistant_config.dart';
 import 'assistant_models.dart';
 import 'assistant_store.dart';
@@ -107,6 +108,7 @@ class AssistantController extends ChangeNotifier {
             if (last != null && last.role == 'model') _history.removeLast();
             _history.add(Turn.model(text: last?.role == 'model' ? '${last!.text}\n$text' : text));
           case 'notice':
+            if (e.at != null) messages.add(ChatMessage(ChatRole.note, AppUtils.formatTime(e.at!)));
             messages.add(ChatMessage(ChatRole.assistant, text));
             _history.add(Turn.user('[Notice from the system, already shown to the owner: $text]'));
           case 'proposal':
