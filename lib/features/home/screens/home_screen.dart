@@ -23,6 +23,7 @@ import '../screens/punch_animations_screen.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_event.dart';
 import '../../reports/screens/reports_screen.dart';
+import '../../assistant/assistant_screen.dart';
 import '../../history/screens/history_screen.dart';
 import '../../../services/app_version_service.dart';
 import '../../../services/auto_punch_out_report.dart';
@@ -64,6 +65,8 @@ class _HomeScreenState extends State<HomeScreen>
     return LocalStorageService.getUser()?.id ?? '';
   }
 
+  bool _isOwner = false;
+
   @override
   void initState() {
     super.initState();
@@ -75,7 +78,19 @@ class _HomeScreenState extends State<HomeScreen>
     if (!_isReadOnly) {
       _checkNotificationPermission();
       ShiftActionBus.pending.addListener(_onShiftAction);
+      _loadIsOwner();
     }
+  }
+
+  /// Only the owner of the organisation gets Track Bot in the menu.
+  Future<void> _loadIsOwner() async {
+    final user = LocalStorageService.getUser();
+    final code = user?.code;
+    if (code == null || code.isEmpty) return;
+    try {
+      final org = await FirestoreRepository().getOrgCode(code);
+      if (mounted && org?.ownerId == user!.id) setState(() => _isOwner = true);
+    } catch (_) {}
   }
 
   /// A tapped shift reminder: open the punch-in or punch-out flow, if it still
@@ -978,6 +993,10 @@ class _HomeScreenState extends State<HomeScreen>
                     Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => const ReportsScreen(),
                     ));
+                  } else if (val == 'track_bot') {
+                    Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => const AssistantScreen(),
+                    ));
                   } else if (val == 'logout') {
                     _handleLogout();
                   } else if (val == 'delete_account') {
@@ -988,7 +1007,7 @@ class _HomeScreenState extends State<HomeScreen>
                   const PopupMenuItem(
                     value: 'history',
                     child: Row(children: [
-                      Icon(Icons.history_rounded, size: 18),
+                      Icon(Icons.history_rounded, size: 18, color: AppTheme.primary),
                       SizedBox(width: 10),
                       Text('History'),
                     ]),
@@ -997,11 +1016,20 @@ class _HomeScreenState extends State<HomeScreen>
                     const PopupMenuItem(
                       value: 'reports',
                       child: Row(children: [
-                        Icon(Icons.people_alt_rounded, size: 18),
+                        Icon(Icons.people_alt_rounded, size: 18, color: AppTheme.primary),
                         SizedBox(width: 10),
-                        Text('Reports'),
+                        Text('People Under Me'),
                       ]),
                     ),
+                    if (_isOwner)
+                      const PopupMenuItem(
+                        value: 'track_bot',
+                        child: Row(children: [
+                          Icon(Icons.smart_toy_outlined, size: 18, color: AppTheme.primary),
+                          SizedBox(width: 10),
+                          Text('Track Bot'),
+                        ]),
+                      ),
                     const PopupMenuItem(
                       value: 'logout',
                       child: Row(children: [

@@ -21,8 +21,11 @@ const { onTaskDispatched } = require("firebase-functions/v2/tasks");
 const { onDocumentWritten } = require("firebase-functions/v2/firestore");
 
 const DEFAULT_TIMEZONE = "Asia/Kolkata"; // a shift saved without a (valid) timezone
-// The punch-out reminder goes this long AFTER the shift ends, to whoever is still punched in.
-const OUT_DELAY_MINUTES = 5;
+// Reminders go this long after the shift starts and ends, unless the shift says
+// otherwise (remindAfterMinutes).
+const REMIND_AFTER_MINUTES = 10;
+const remindAfter = (shift) => Number.isInteger(shift.remindAfterMinutes) ?
+  shift.remindAfterMinutes : REMIND_AFTER_MINUTES;
 // A reminder that is already this late (scheduler outage, a shift edited just
 // after its time) is no use any more and is skipped.
 const MAX_LATE_MS = 60 * 60 * 1000;
@@ -91,11 +94,12 @@ function atMinute(dateStr, minute, tz) {
 function reminderTimes(shift, dateStr) {
   const tz = shiftTimezone(shift);
   const times = {};
-  if (isMinute(shift.startMinute)) times.in = atMinute(dateStr, shift.startMinute, tz);
+  const later = (day, minute) =>
+    new Date(atMinute(day, minute, tz).getTime() + remindAfter(shift) * 60000);
+  if (isMinute(shift.startMinute)) times.in = later(dateStr, shift.startMinute);
   if (isMinute(shift.endMinute)) {
     const endDay = shift.endNextDay ? addDays(dateStr, 1) : dateStr;
-    times.out = new Date(
-      atMinute(endDay, shift.endMinute, tz).getTime() + OUT_DELAY_MINUTES * 60000);
+    times.out = later(endDay, shift.endMinute);
   }
   return times;
 }
@@ -242,7 +246,8 @@ async function runShiftReminder({ data, getShift, getSessions, getToken, send, l
   if (isStale(shift, date, kind, expectedAt)) return 0;
 
   const title = kind === "in" ? "Time to punch in" : "Time to punch out";
-  const body = shift.name ? `${shift.name} shift` : "Your shift";
+  const body = `It's been ${remindAfter(shift)} minutes since your ${shift.name ? `${shift.name} ` : ""}shift ` +
+    (kind === "in" ? "started and you haven't punched in." : "ended and you haven't punched out.");
   const since = addDays(date, -1);
 
   const remind = async (userId) => {
@@ -311,7 +316,7 @@ function shiftFunctions({ sendNotification }) {
         if (!event.data.after.exists) return;
         const after = event.data.after.data();
         const before = event.data.before.exists ? event.data.before.data() : null;
-        const keys = ["startMinute", "endMinute", "endNextDay", "timezone", "retryAt"];
+        const keys = ["startMinute", "endMinute", "endNextDay", "timezone", "retryAt", "remindAfterMinutes"];
         if (before && keys.every((k) => before[k] === after[k])) return;
         await queue(event.params.code, event.params.shiftId, after, new Date());
       }
@@ -331,7 +336,7 @@ function shiftFunctions({ sendNotification }) {
 }
 
 module.exports = {
-  OUT_DELAY_MINUTES, MAX_LATE_MS, HORIZON_MS, atMinute, anomalyText, reminderTimes,
+  REMIND_AFTER_MINUTES, MAX_LATE_MS, HORIZON_MS, atMinute, anomalyText, reminderTimes,
   dueTasks, isStale, addDays, zonedDateString, shiftTimezone, isValidTimeZone,
   queueShiftTasks, makeShiftData, makeOwnerNotice, runShiftReminder, shiftFunctions,
 };

@@ -152,6 +152,11 @@ class AssistantController extends ChangeNotifier {
     messages.add(ChatMessage(ChatRole.user, text));
     _history.add(Turn.user(text));
     _event('user', {'text': text});
+    await _answer(text);
+  }
+
+  /// Gets the model's answer to what is now at the end of the history.
+  Future<void> _answer(String userText) async {
     busy = true;
     _stopped = false;
     _interrupted = false;
@@ -160,7 +165,7 @@ class AssistantController extends ChangeNotifier {
     notifyListeners();
     final afterUser = _history.length;
     try {
-      await _run(text, afterUser);
+      await _run(userText, afterUser);
     } finally {
       busy = false;
       if (_usedThisPrompt > 0) {
@@ -326,10 +331,13 @@ class AssistantController extends ChangeNotifier {
       _event('proposal', {'title': proposal.title, 'lines': proposal.lines});
       messages.add(ChatMessage(ChatRole.assistant, '', proposal: proposal));
       notifyListeners();
+      if (proposal.apply == null) {
+        return {'status': 'shown', 'note': 'The owner can now see it on a card. You are not given its contents.'};
+      }
       return {
         'status': 'proposed',
-        'note': 'Shown to the owner with Confirm and Cancel buttons. Nothing has '
-            'changed yet. Tell the owner to review it and tap Confirm.',
+        'note': 'Shown to the owner with ${proposal.confirmLabel ?? 'Confirm'} and Cancel buttons. '
+            'Nothing has changed yet. Tell the owner to review it and tap ${proposal.confirmLabel ?? 'Confirm'}.',
       };
     }
     final data = outcome.data ?? const <String, dynamic>{};
@@ -346,7 +354,13 @@ class AssistantController extends ChangeNotifier {
     p.state = ProposalState.running;
     notifyListeners();
     try {
-      p.result = await p.apply();
+      final result = await p.apply!();
+      if (result == null) {
+        p.state = ProposalState.pending;
+        notifyListeners();
+        return;
+      }
+      p.result = result;
       p.state = ProposalState.done;
       _event('confirmed', {'title': p.title, 'result': p.result});
       _history.add(Turn.user('[The owner confirmed: ${p.title}. Result: ${p.result}]'));
@@ -357,6 +371,7 @@ class AssistantController extends ChangeNotifier {
       _history.add(Turn.user('[Confirming "${p.title}" failed: ${p.result}]'));
     }
     notifyListeners();
+    if (p.resume && p.state == ProposalState.done && !busy) await _answer(p.title);
   }
 
   void cancelProposal(Proposal p) {
@@ -414,7 +429,7 @@ class AssistantController extends ChangeNotifier {
   /// passed by 08:00 UTC.
   String _quotaMessage(QuotaExceeded q) {
     if (q.daily) {
-      return "TrackBot's free AI quota for today is used up. You can resume after "
+      return "Track Bot's free AI quota for today is used up. You can resume after "
           '${_localTimeOfUtcHour(8)} your time. If you would like to use your own Gemini '
           'API key instead, write to developer@shristigroup.com.';
     }
@@ -424,7 +439,7 @@ class AssistantController extends ChangeNotifier {
         : s < 5400
             ? 'about ${(s / 60).ceil()} minutes'
             : 'about ${(s / 3600).ceil()} hours';
-    return "TrackBot's free AI quota is used up for now. You can resume in $wait.";
+    return "Track Bot's free AI quota is used up for now. You can resume in $wait.";
   }
 
   List<ToolSpec> _toolSpecs() => [..._actions.values, cannotHelp];

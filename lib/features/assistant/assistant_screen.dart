@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/notification_service.dart';
@@ -17,6 +18,7 @@ import 'assistant_data.dart';
 import 'assistant_models.dart';
 import 'assistant_store.dart';
 import 'llm_client.dart';
+import 'pick_place_screen.dart';
 
 /// The owner's AI assistant: a chat that can manage shifts and look at the
 /// team. Reads run at once; every change shows a card to confirm.
@@ -84,7 +86,7 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
     final level = await store.readChatStorage();
     late final AssistantController controller;
     final built = buildAssistant([
-      shiftResource(data, ownerTimezone: zone),
+      shiftResource(data, ownerTimezone: zone, pickOnMap: _pickOnMap),
       memberResource(data, ownerId: user.id),
       attendanceResource(data),
       privacyResource(store,
@@ -105,7 +107,12 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
     await controller.init();
     _seen = controller.messages.length;
     controller.addListener(_onChange);
-    if (mounted) setState(() => _c = controller);
+    if (!mounted) return;
+    setState(() => _c = controller);
+    // Open at the latest message.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
   }
 
   @override
@@ -133,21 +140,26 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
     _nudge = Timer(const Duration(seconds: 5), () {
       if (_backgroundedAt == null) return;
       NotificationService.showLocal(
-          'AI assist',
+          'Track Bot',
           needsConfirm ? 'A change is waiting for your confirmation.' : 'Your assistant replied.',
           {'type': 'assistant'});
     });
   }
 
+  Future<LatLng?> _pickOnMap() async => mounted
+      ? Navigator.of(context)
+          .push<LatLng>(MaterialPageRoute(builder: (_) => const PickPlaceScreen()))
+      : null;
+
   Future<bool?> _askConsent() => showDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (ctx) => AlertDialog(
-          title: const Text('Before you use AI assist'),
+          title: const Text('Before you use Track Bot'),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               const Text(
-                  "AI assist uses Google's Gemini AI. What you type, and the team "
+                  "Track Bot uses Google's Gemini AI. What you type, and the team "
                   'information it looks up to answer you (such as names, shifts, attendance '
                   'and places), is sent to Google. Place searches go to OpenStreetMap.\n\n'
                   'Do you agree?'),
@@ -211,7 +223,7 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
     return Scaffold(
       backgroundColor: AppTheme.surface,
       appBar: AppBar(
-        title: const Text('AI assist'),
+        title: const Text('Track Bot'),
         actions: [
           if (c?.creditsLeft != null)
             Center(
@@ -376,27 +388,35 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
             for (final line in p.lines)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Text(line, style: AppTheme.sora(12, color: AppTheme.textSecondary)),
+                child: SelectableText(line, style: AppTheme.sora(12, color: AppTheme.textSecondary)),
+              ),
+            for (final link in p.links.entries)
+              TextButton.icon(
+                onPressed: () =>
+                    launchUrl(Uri.parse(link.value), mode: LaunchMode.externalApplication),
+                icon: const Icon(Icons.map_outlined, size: 18),
+                label: Text(link.key),
               ),
             const SizedBox(height: 10),
-            switch (p.state) {
+            if (p.apply != null) switch (p.state) {
               ProposalState.pending => Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     TextButton(onPressed: () => c.cancelProposal(p), child: const Text('Cancel')),
                     const SizedBox(width: 6),
                     ElevatedButton(
-                      onPressed: () => c.confirm(p),
+                      // A card that carries on by itself waits for the reply in progress.
+                      onPressed: p.resume && c.busy ? null : () => c.confirm(p),
                       style: p.destructive
                           ? ElevatedButton.styleFrom(
                               backgroundColor: AppTheme.error, foregroundColor: Colors.white)
                           : null,
-                      child: Text(p.destructive ? 'Delete permanently' : 'Confirm'),
+                      child: Text(p.confirmLabel ?? (p.destructive ? 'Delete permanently' : 'Confirm')),
                     ),
                   ],
                 ),
               ProposalState.running => const LinearProgressIndicator(color: AppTheme.primary),
-              ProposalState.done => Text('Done. ${p.result ?? ''}',
+              ProposalState.done => Text(p.resume ? 'Done.' : 'Done. ${p.result ?? ''}',
                   style: AppTheme.sora(12, weight: FontWeight.w600, color: AppTheme.punchIn)),
               ProposalState.cancelled =>
                 Text('Cancelled', style: AppTheme.sora(12, color: AppTheme.textHint)),

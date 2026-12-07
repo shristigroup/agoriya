@@ -4,9 +4,6 @@ import '../../data/models/shift_model.dart';
 /// All times are the phone's local clock (callers only use this when that
 /// clock is in the shift's timezone, see shift_check.dart).
 class ShiftTime {
-  /// Within this many minutes of the shift's start or end is not anomalous.
-  static const int graceMinutes = 10;
-
   static DateTime _at(DateTime day, int minute) =>
       DateTime(day.year, day.month, day.day).add(Duration(minutes: minute));
 
@@ -31,7 +28,7 @@ class ShiftTime {
       for (final d in [-1, 0, 1]) _at(day.add(Duration(days: d)), s.startMinute!)
     ], punchIn);
     final late = punchIn.difference(start).inMinutes;
-    return late > graceMinutes ? late : 0;
+    return late > s.graceMinutes ? late : 0;
   }
 
   /// Minutes before the shift's end the user punched out (0 if on time or
@@ -44,6 +41,6 @@ class ShiftTime {
         endOn(s, day.add(Duration(days: d)))!
     ], punchOut);
     final early = end.difference(punchOut).inMinutes;
-    return early > graceMinutes ? early : 0;
+    return early > s.graceMinutes ? early : 0;
   }
 }

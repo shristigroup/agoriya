@@ -89,7 +89,7 @@ void main() {
       final out = await run('create',
           {'name': 'Late', 'start': '14:00', 'end': '22:00', 'memberIds': ['sunita']});
       expect(data.calls, isEmpty);
-      await out.proposal!.apply();
+      await out.proposal!.apply!();
       expect(data.calls, ['save:Late', 'assign:new1:sunita']);
     });
 
@@ -103,7 +103,7 @@ void main() {
 
     test('edit changes only what was asked and keeps the people on the shift', () async {
       final out = await run('edit', {'shiftId': 's1', 'end': '19:00'});
-      await out.proposal!.apply();
+      await out.proposal!.apply!();
       expect(data.saved.single.userIds, ['ravi']);
       expect(data.saved.single.startMinute, 540);
       expect(data.saved.single.endMinute, 19 * 60);
@@ -114,7 +114,7 @@ void main() {
       final id = (found.data!['candidates'] as List).first['placeId'] as String;
       final out = await run('create', {'name': 'Office', 'inPlaceId': id});
       expect(out.proposal!.lines.join('\n'), contains('No times, so no reminders'));
-      await out.proposal!.apply();
+      await out.proposal!.apply!();
 
       final saved = data.saved.single;
       expect(saved.hasTimes, false);

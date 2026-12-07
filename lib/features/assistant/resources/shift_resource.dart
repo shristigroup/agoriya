@@ -1,3 +1,4 @@
+import 'package:latlong2/latlong.dart';
 import '../../../data/models/shift_model.dart';
 import '../assistant_data.dart';
 import '../assistant_models.dart';
@@ -15,10 +16,11 @@ int? parseHhmm(String? s) {
 }
 
 /// The shift resource. Reads return data; writes return a proposal that runs
-/// only when the owner taps Confirm. Places come only from find_place (referred
-/// to by id), so the model cannot invent coordinates. The words that describe
+/// only when the owner taps Confirm. Places come only from find_place or the
+/// owner's own pin (referred to by id), so the model cannot invent coordinates. The words that describe
 /// all this to the model are in seed_data/shift.json.
-ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
+ResourceDef shiftResource(AssistantData data,
+    {required String ownerTimezone, Future<LatLng?> Function()? pickOnMap}) {
   final places = <String, PlaceResult>{};
   var placeCounter = 0;
 
@@ -63,6 +65,10 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
     if (radius != null && (radius < 20 || radius > 5000)) {
       return 'radiusM must be between 20 and 5000.';
     }
+    for (final key in const ['graceMinutes', 'remindAfterMinutes']) {
+      final v = (a[key] as num?)?.toInt();
+      if (v != null && (v < 0 || v > 120)) return '$key must be between 0 and 120.';
+    }
     final zone = a['timezone']?.toString().trim() ?? '';
     if (zone.isNotEmpty && !validTimezone(zone)) {
       return 'timezone must be an IANA name such as Asia/Kolkata or Asia/Dubai.';
@@ -70,8 +76,23 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
     return null;
   }
 
-  String placeLine(ShiftLocation? l) =>
-      l == null ? 'none' : '${l.name}${l.address != null ? ' (${l.address})' : ''}';
+  String coords(ShiftLocation l) => '${l.lat.toStringAsFixed(6)}, ${l.lng.toStringAsFixed(6)}';
+
+  String placeLine(ShiftLocation? l) => l == null
+      ? 'none'
+      : '${l.name}${l.address != null ? ' (${l.address})' : ''}\n${coords(l)}';
+
+  /// Google Maps buttons for the places a card is about.
+  Map<String, String> mapLinks(ShiftLocation? inPlace, ShiftLocation? outPlace) => {
+        for (final (words, l) in [
+          ('Open in Google Maps', inPlace),
+          ('Open punch-out place in Google Maps', outPlace),
+        ])
+          if (l != null) words: 'https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}',
+      };
+
+  String timingLine(ShiftModel s) => 'Reminder ${s.remindAfterMinutes} min after start and end; '
+      'late or early beyond ${s.graceMinutes} min';
 
   Map<String, dynamic> shiftJson(ShiftModel s, Map<String, String> names) => {
         'id': s.id,
@@ -81,6 +102,8 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         if (s.inLocation != null) 'punchInPlace': s.inLocation!.name,
         'punchOutPlace': s.outLocation?.name ?? (s.inLocation != null ? 'same as punch-in' : null),
         'radiusM': s.radiusM,
+        if (s.hasTimes) 'graceMinutes': s.graceMinutes,
+        if (s.hasTimes) 'remindAfterMinutes': s.remindAfterMinutes,
         'peopleCount': s.userIds.length,
         'people': [for (final u in s.userIds.take(40)) names[u] ?? u],
       };
@@ -109,6 +132,47 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
       },
     ),
     AssistantAction(
+      name: 'show_place',
+      params: const {'shiftId': ParamSpec(ParamType.string)},
+      run: (a) async {
+        final shift = (await data.shifts()).where((s) => s.id == a['shiftId']).firstOrNull;
+        if (shift == null) return const ActionOutcome.error('No such shift. Use shift_list.');
+        if (shift.inLocation == null) return const ActionOutcome.error('That shift has no place.');
+        // The coordinates are only on the card; the model is not given them.
+        return ActionOutcome.proposal(Proposal(
+          title: 'Where "${shift.name}" is',
+          lines: [
+            'Punch-in place: ${placeLine(shift.inLocation)}',
+            if (shift.outLocation != null) 'Punch-out place: ${placeLine(shift.outLocation)}',
+          ],
+          links: mapLinks(shift.inLocation, shift.outLocation),
+        ));
+      },
+    ),
+    AssistantAction(
+      name: 'pick_on_map',
+      params: const {'name': ParamSpec(ParamType.string)},
+      run: (a) async {
+        final name = (a['name'] ?? '').toString().trim();
+        if (name.isEmpty) return const ActionOutcome.error('name is required');
+        return ActionOutcome.proposal(Proposal(
+          title: 'Mark "$name" on the map',
+          lines: const [],
+          confirmLabel: 'Pick location on map',
+          resume: true,
+          apply: () async {
+            final point = await pickOnMap?.call();
+            if (point == null) return null;
+            // The coordinates stay here; the model only gets the id.
+            final id = 'p${++placeCounter}';
+            places[id] = PlaceResult(
+                name: name, address: 'pinned on the map', lat: point.latitude, lng: point.longitude);
+            return 'Location marked (placeId $id).';
+          },
+        ));
+      },
+    ),
+    AssistantAction(
       name: 'find_place',
       params: const {'query': ParamSpec(ParamType.string)},
       run: (a) async {
@@ -118,7 +182,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         if (found.isEmpty) {
           return const ActionOutcome.data({
             'candidates': [],
-            'note': 'No match. Ask the owner for a more specific name or an address.'
+            'note': 'No match. Call shift_pick_on_map so the owner can mark it.'
           });
         }
         return ActionOutcome.data({
@@ -144,6 +208,8 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         'inPlaceId': str,
         'outPlaceId': str,
         'radiusM': ParamSpec(ParamType.integer, required: false),
+        'graceMinutes': ParamSpec(ParamType.integer, required: false),
+        'remindAfterMinutes': ParamSpec(ParamType.integer, required: false),
         'memberIds': ParamSpec(ParamType.stringList, required: false),
       },
       run: (a) async {
@@ -177,6 +243,9 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
           inLocation: inLoc,
           outLocation: outLoc,
           radiusM: radius,
+          graceMinutes: (a['graceMinutes'] as num?)?.toInt() ?? ShiftModel.defaultGraceMinutes,
+          remindAfterMinutes:
+              (a['remindAfterMinutes'] as num?)?.toInt() ?? ShiftModel.defaultRemindAfterMinutes,
         );
         final problem = timeProblem(shift);
         if (problem != null) return ActionOutcome.error(problem);
@@ -194,10 +263,12 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         }
         return ActionOutcome.proposal(Proposal(
           title: 'Create shift "$name"',
+          links: mapLinks(inLoc, outLoc),
           lines: [
             if (shift.hasTimes) 'Time: ${shift.timeLabel}' else 'No times, so no reminders',
             if (shift.hasTimes)
               'Timezone: $zone${zone == ownerTimezone ? " (your phone's timezone)" : ''}',
+            if (shift.hasTimes) timingLine(shift),
             'Punch-in place: ${placeLine(inLoc)}',
             if (inLoc != null)
               'Punch-out place: ${outLoc == null ? 'same place' : placeLine(outLoc)}',
@@ -227,6 +298,8 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         'outPlaceId': str,
         'sameOutPlace': ParamSpec(ParamType.boolean, required: false),
         'radiusM': ParamSpec(ParamType.integer, required: false),
+        'graceMinutes': ParamSpec(ParamType.integer, required: false),
+        'remindAfterMinutes': ParamSpec(ParamType.integer, required: false),
       },
       run: (a) async {
         final shifts = await data.shifts();
@@ -257,6 +330,8 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
           inLocation: inLoc,
           outLocation: outLoc,
           radiusM: radius,
+          graceMinutes: (a['graceMinutes'] as num?)?.toInt(),
+          remindAfterMinutes: (a['remindAfterMinutes'] as num?)?.toInt(),
           clearTimes: a['clearTimes'] == true,
           clearOutLocation: a['sameOutPlace'] == true,
         );
@@ -264,6 +339,7 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
         if (problem != null) return ActionOutcome.error(problem);
         return ActionOutcome.proposal(Proposal(
           title: 'Update shift "${current.name}"',
+          links: mapLinks(inLoc, outLoc),
           lines: [
             if (updated.name != current.name) 'Name: ${current.name} → ${updated.name}',
             if (updated.timezone != current.timezone)
@@ -271,11 +347,14 @@ ResourceDef shiftResource(AssistantData data, {required String ownerTimezone}) {
             if (updated.timeLabel != current.timeLabel)
               'Time: ${current.timeLabel.isEmpty ? 'none' : current.timeLabel} → '
                   '${updated.timeLabel.isEmpty ? 'none' : updated.timeLabel}',
-            if (updated.inLocation?.name != current.inLocation?.name)
+            if (inLoc != null)
               'Punch-in place: ${placeLine(updated.inLocation)}',
-            if (updated.outLocation?.name != current.outLocation?.name)
+            if (outLoc != null || (current.outLocation != null && updated.outLocation == null))
               'Punch-out place: ${updated.outLocation == null ? 'same as punch-in' : placeLine(updated.outLocation)}',
             if (updated.radiusM != current.radiusM) 'Radius: ${updated.radiusM} m',
+            if (updated.graceMinutes != current.graceMinutes ||
+                updated.remindAfterMinutes != current.remindAfterMinutes)
+              timingLine(updated),
             '${current.userIds.length} people stay on the shift',
           ],
           apply: () async {

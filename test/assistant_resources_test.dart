@@ -108,7 +108,7 @@ void main() {
     final out = await run(actions, 'member_delete', {'memberId': 'amit'});
     expect(out.proposal!.destructive, true);
     expect(data.calls, isEmpty);
-    await out.proposal!.apply();
+    await out.proposal!.apply!();
     expect(data.calls, ['delete-member:amit']);
     expect((await run(actions, 'member_delete', {'memberId': 'owner'})).error, contains("can't delete your own"));
     expect((await run(actions, 'member_delete', {'memberId': 'ghost'})).error, contains('Unknown member'));
@@ -126,7 +126,7 @@ void main() {
     expect((await run({'level': 'verbose'})).data!['note'], contains('already'));
     final out = await run({'level': 'none'});
     expect(storage.level, ChatStorage.verbose); // nothing yet
-    await out.proposal!.apply();
+    await out.proposal!.apply!();
     expect(storage.level, ChatStorage.none);
     expect(told, ChatStorage.none);
   });

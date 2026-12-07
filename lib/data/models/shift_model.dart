@@ -34,6 +34,8 @@ class ShiftLocation {
 /// "same place as punch-in".
 class ShiftModel {
   static const int defaultRadiusM = 100;
+  static const int defaultGraceMinutes = 15;
+  static const int defaultRemindAfterMinutes = 10; // also in functions/shifts.js
 
   /// For a shift saved without a timezone.
   static const String defaultTimezone = 'Asia/Kolkata';
@@ -49,6 +51,12 @@ class ShiftModel {
   final ShiftLocation? inLocation;
   final ShiftLocation? outLocation;
   final int radiusM;
+
+  /// Punching in this much after the start, or out this much before the end, is fine.
+  final int graceMinutes;
+
+  /// The server reminds this long after the start and end.
+  final int remindAfterMinutes;
   final List<String> userIds;
 
   const ShiftModel({
@@ -61,6 +69,8 @@ class ShiftModel {
     this.inLocation,
     this.outLocation,
     this.radiusM = defaultRadiusM,
+    this.graceMinutes = defaultGraceMinutes,
+    this.remindAfterMinutes = defaultRemindAfterMinutes,
     this.userIds = const [],
   });
 
@@ -83,6 +93,8 @@ class ShiftModel {
             ? ShiftLocation.fromMap(Map<String, dynamic>.from(m['outLocation']))
             : null,
         radiusM: (m['radiusM'] as num?)?.toInt() ?? defaultRadiusM,
+        graceMinutes: (m['graceMinutes'] as num?)?.toInt() ?? defaultGraceMinutes,
+        remindAfterMinutes: (m['remindAfterMinutes'] as num?)?.toInt() ?? defaultRemindAfterMinutes,
         userIds: List<String>.from(m['userIds'] as List? ?? const []),
       );
 
@@ -98,6 +110,8 @@ class ShiftModel {
         if (inLocation != null) 'inLocation': inLocation!.toMap(),
         if (outLocation != null) 'outLocation': outLocation!.toMap(),
         'radiusM': radiusM,
+        'graceMinutes': graceMinutes,
+        'remindAfterMinutes': remindAfterMinutes,
         'userIds': userIds,
       };
 
@@ -110,6 +124,8 @@ class ShiftModel {
     ShiftLocation? inLocation,
     ShiftLocation? outLocation,
     int? radiusM,
+    int? graceMinutes,
+    int? remindAfterMinutes,
     List<String>? userIds,
     bool clearTimes = false,
     bool clearOutLocation = false,
@@ -124,6 +140,8 @@ class ShiftModel {
         inLocation: inLocation ?? this.inLocation,
         outLocation: clearOutLocation ? null : (outLocation ?? this.outLocation),
         radiusM: radiusM ?? this.radiusM,
+        graceMinutes: graceMinutes ?? this.graceMinutes,
+        remindAfterMinutes: remindAfterMinutes ?? this.remindAfterMinutes,
         userIds: userIds ?? this.userIds,
       );
 

@@ -13,15 +13,30 @@ class Proposal {
 
   /// Irreversible (for example deleting an account): shown in red.
   final bool destructive;
-  final Future<String> Function() apply;
+
+  /// Null means the owner backed out, so the card stays. A card with no [apply]
+  /// only shows something.
+  final Future<String?> Function()? apply;
+
+  /// Buttons that open a web page: words -> address.
+  final Map<String, String> links;
+
+  /// The confirm button's words, if not the usual ones.
+  final String? confirmLabel;
+
+  /// The assistant carries on by itself once this is done.
+  final bool resume;
   ProposalState state = ProposalState.pending;
   String? result;
 
   Proposal({
     required this.title,
     required this.lines,
-    required this.apply,
+    this.apply,
+    this.links = const {},
     this.destructive = false,
+    this.confirmLabel,
+    this.resume = false,
   });
 }
 

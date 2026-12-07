@@ -52,7 +52,11 @@ service cloud.firestore {
     function validShift(d) {
       return d.keys().hasOnly(['name', 'timezone', 'startMinute', 'endMinute', 'endNextDay',
                                'inLocation', 'outLocation', 'radiusM', 'userIds',
-                               'updatedAt', 'retryAt']) &&
+                               'updatedAt', 'retryAt', 'graceMinutes', 'remindAfterMinutes']) &&
+        d.get('graceMinutes', 15) is int &&
+        d.get('graceMinutes', 15) >= 0 && d.get('graceMinutes', 15) <= 120 &&
+        d.get('remindAfterMinutes', 10) is int &&
+        d.get('remindAfterMinutes', 10) >= 0 && d.get('remindAfterMinutes', 10) <= 120 &&
         d.get('timezone', '') is string && d.get('timezone', '').size() <= 64 &&
         d.get('name', '') is string && d.get('name', '').size() <= 60 &&
         d.get('userIds', []) is list && d.get('userIds', []).size() <= 500 &&

@@ -106,7 +106,7 @@ class GeminiClient implements LlmClient {
   }) async {
     final client = _inFlight = _CancellableClient();
     try {
-      final response = await client.post(
+      Future<http.Response> post() => client.post(
         Uri.https('generativelanguage.googleapis.com', '/v1beta/models/$model:generateContent'),
         headers: {'x-goog-api-key': apiKey, 'content-type': 'application/json'},
         body: jsonEncode({
@@ -132,6 +132,12 @@ class GeminiClient implements LlmClient {
           ],
         }),
       );
+      var response = await post();
+      // Google's side failing (often "high demand") usually passes: try once more.
+      if (response.statusCode == 500 || response.statusCode == 503) {
+        await Future.delayed(const Duration(seconds: 1));
+        response = await post();
+      }
       final body = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
       if (response.statusCode == 429) throw QuotaExceeded.fromError(body['error'] as Map?);
       if (response.statusCode != 200) {

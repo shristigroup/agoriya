@@ -25,12 +25,12 @@ test("queues a task for the start and one just after the end, with a unique id",
   assert.equal(n, 3);
   assert.deepEqual(calls.map((c) => `${c.payload.date}:${c.payload.kind}`),
     ["2026-11-28:in", "2026-11-28:out", "2026-11-29:in"]);
-  assert.equal(calls[0].opts.scheduleTime.getTime(), ist("2026-11-28", 9, 0).getTime());
-  assert.equal(calls[1].opts.scheduleTime.getTime(), ist("2026-11-28", 17, 5).getTime());
-  assert.equal(calls[0].opts.id, `s1-2026-11-28-in-${ist("2026-11-28", 9, 0).getTime()}`);
+  assert.equal(calls[0].opts.scheduleTime.getTime(), ist("2026-11-28", 9, 10).getTime());
+  assert.equal(calls[1].opts.scheduleTime.getTime(), ist("2026-11-28", 17, 10).getTime());
+  assert.equal(calls[0].opts.id, `s1-2026-11-28-in-${ist("2026-11-28", 9, 10).getTime()}`);
   assert.deepEqual(calls[0].payload, {
     code: "ORG", shiftId: "s1", kind: "in", date: "2026-11-28",
-    expectedAt: ist("2026-11-28", 9, 0).getTime() });
+    expectedAt: ist("2026-11-28", 9, 10).getTime() });
 });
 
 test("a shift in another timezone is queued at its own local time", async () => {
@@ -41,7 +41,7 @@ test("a shift in another timezone is queued at its own local time", async () => 
   const shift = { timezone: "Asia/Dubai", startMinute: 9 * 60 };
   await queueShiftTasks({
     enqueue, code: "O", shiftId: "s1", shift, now: dubai("2026-11-28", 0, 5), log: quiet });
-  assert.equal(calls[0].opts.scheduleTime.toISOString(), "2026-11-28T05:00:00.000Z");
+  assert.equal(calls[0].opts.scheduleTime.toISOString(), "2026-11-28T05:10:00.000Z");
   assert.equal(calls[0].payload.date, "2026-11-28");
 });
 
@@ -97,7 +97,7 @@ function fakes({ shift, sessions = {}, tokens = {} }) {
 }
 const job = (kind) => ({
   code: "ORG", shiftId: "s1", kind, date: DAY,
-  expectedAt: kind === "in" ? ist(DAY, 9, 0).getTime() : ist(DAY, 18, 5).getTime(),
+  expectedAt: kind === "in" ? ist(DAY, 9, 10).getTime() : ist(DAY, 18, 10).getTime(),
 });
 const dayShift = { name: "Morning", timezone: "Asia/Kolkata", startMinute: 540, endMinute: 1080, userIds: ["a", "b", "c", "d"] };
 
@@ -114,7 +114,7 @@ test("punch-in reminder: only people with no session today and none open", async
   assert.equal(n, 2);
   assert.deepEqual(sent.map((s) => s.token).sort(), ["token-a", "token-d"]);
   assert.equal(sent[0].title, "Time to punch in");
-  assert.equal(sent[0].body, "Morning shift");
+  assert.match(sent[0].body, /Morning shift started/);
   assert.deepEqual([sent[0].data.type, sent[0].data.kind], ["shift", "in"]);
   assert.equal(sent[0].data.collapseKey, `shift-s1-${DAY}-in`);
 });
