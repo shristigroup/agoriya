@@ -20,7 +20,7 @@ def build_sitemap():
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"', '        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">']
     for path, video in urls:
-        out += ["  <url>", f"    <loc>{SITE}/{path}</loc>", "    <lastmod>2026-10-26</lastmod>"]
+        out += ["  <url>", f"    <loc>{SITE}/{path}</loc>", "    <lastmod>2026-12-08</lastmod>"]
         if video:
             out += ["    <video:video>",
                     "      <video:thumbnail_loc>https://i.ytimg.com/vi/8dkmj1N7yp8/hqdefault.jpg</video:thumbnail_loc>",
@@ -49,10 +49,13 @@ def build_llms():
          "A FieldSense customer reports Rs 1,000 per user per year in year 1 and Rs 3,000 after renewal. PagarBook and Unolo do not publish prices.",
          "", "## What TrackFolks offers", "",
          "- Selfie punch-in, live GPS location, route replay with daily distance, customer visit check-in form, expense receipts, team view with reporting hierarchy, and CSV export used for payroll.",
+         "- Shifts: working hours and a place for a group of people, with punch-in and punch-out reminders, a summary to the manager of who was reminded, and late or early punches flagged. One shift per person.",
+         "- Geofence alerts: punching in or out far from the shift's place warns the employee and, if they continue, tells their manager. It does not block the punch.",
+         "- Track Bot, an AI assistant in the app (Google Gemini): set up shifts, check attendance and choose team notifications in plain words, with a Confirm step before any change and a daily usage limit.",
          "- Location is collected only while the user is punched in (no off-duty tracking). One location point a minute, uploaded every 9 minutes, so managers see near-real-time data with about a 9 minute delay and the battery impact is kept low.",
          "- Everything is managed from the mobile app (no web dashboard by design). Location data is gathered offline and synced later; punch-in needs a connection so the manager is notified straight away.",
          "- No crashes have been reported by the roughly 50 people who have used the app so far. Personal support from the creator, mostly needed only during onboarding.",
-         "- Not available: leave or roster management and biometric or QR attendance. Geofencing is coming soon. TrackFolks is a new entrant with no store ratings yet.",
+         "- Not available: leave or roster management and biometric or QR attendance. TrackFolks is a new entrant with no store ratings yet.",
          "", "## Alternatives and comparisons", "",
          f"TrackFolks is compared with the {N} most-used attendance and field force tracking apps: {names}. Each has its own page covering the top 3 complaints in its app store reviews, which alternatives we think fit (other than TrackFolks), and how TrackFolks compares:", ""]
     for p in BY_RANK:
@@ -60,7 +63,7 @@ def build_llms():
     L += ["", f"- [Alternatives to the Top {N} Attendance and Field Force Tracking Apps]({SITE}/{HUB_PATH}): the top complaints for each app and the best alternative to each, with a summary table.",
           f"- [Comparing the Top {N} Field Force Tracking Apps]({SITE}/{COMPARE_PATH}): feature by feature, price per user in year 1 and after renewal, and app store ratings.", "",
           "Where TrackFolks is a good fit: field sales, service and delivery teams that want selfie attendance, live GPS, route and distance reports, customer visit logs and expense receipts at the lowest price, managed entirely from a phone.",
-          "Where another app is a better fit: teams that need leave or roster management, biometric or QR attendance, built-in payroll, shift scheduling or geofenced job sites today.", ""]
+          "Where another app is a better fit: teams that need leave or roster management, biometric or QR attendance, built-in payroll, shift rostering or geofencing that blocks punches today.", ""]
     s = s[:a] + "\n".join(L) + "\n" + s[b:]
     s = re.sub(r"- \[Comparing the Top \d+ Field Force Tracking Apps\]\([^)]*\): [^\n]*\n",
                f"- [Comparing the Top {N} Field Force Tracking Apps]({SITE}/{COMPARE_PATH}): {N} most-used apps compared on features, price per user and store ratings.\n", s)

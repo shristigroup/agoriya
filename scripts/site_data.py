@@ -75,7 +75,7 @@ provider(
         ("Location tracked \"indefinitely\" and hard-to-reach support", "a recurring theme in the lowest-rated reviews",
          "Some reviewers object to always-on location permission, and others report accounts deactivated with no phone line to fix it.", ["privacy", "support"]),
     ],
-    stay="You need payroll, shift scheduling, geofenced job sites or the QuickBooks accounting integration today. TrackFolks has none of those yet.",
+    stay="You need payroll, shift rostering, geofencing that blocks punches or the QuickBooks accounting integration today. TrackFolks has none of those yet.",
     anchor="a base fee plus $10 or more per user, and location features on higher plans",
 )
 
@@ -124,7 +124,7 @@ provider(
         ("Unexpected charges and add-on fees", "a recurring theme among the lowest-rated reviews",
          "Some reviewers say they were charged much more than the price they expected and that features need upgrades.", ["pricing"]),
     ],
-    stay="You need shift scheduling, team chat, forms or a free plan for a small team in one tool. TrackFolks has no scheduling or chat.",
+    stay="You need shift scheduling, team chat, forms or a free plan for a small team in one tool. TrackFolks has no shift rostering or team chat.",
     anchor="tiered pricing that reviewers say turns out higher than advertised",
 )
 
@@ -149,7 +149,7 @@ provider(
         ("After-sale support and salary errors", "about 1 in 7 of the low-star reviews",
          "Reviewers report that support is only reachable at renewal, and some report mistakes in salary calculations.", ["support"]),
     ],
-    stay="You need built-in payroll, leave management, biometric or QR attendance and geofencing today. TrackFolks has none of those built in.",
+    stay="You need built-in payroll, leave management, biometric or QR attendance and geofencing that blocks punches today. TrackFolks has none of those built in.",
     anchor="renewal price increases that reviewers describe, plus a paid live-location add-on",
 )
 
@@ -273,7 +273,7 @@ provider(
         ("Not suited to field staff, and location errors", "a few of the low-star reviews",
          "Some reviewers say the app does not suit ground-level field workers, and others report frequent location problems.", ["distance"]),
     ],
-    stay="You need face-recognition attendance with offline clock-in, shift scheduling and attendance policies for contract or multi-site staff. TrackFolks has no face check, no scheduling and no biometric support.",
+    stay="You need face-recognition attendance with offline clock-in, shift scheduling and attendance policies for contract or multi-site staff. TrackFolks has no face check, no shift rostering and no biometric support.",
     anchor="a Rs 69,000 a year base fee and attendance corrections that reviewers find tedious",
 )
 
@@ -331,11 +331,11 @@ provider(
 TF = dict(
     key="trackfolks", name="TrackFolks", mark="",
     f=dict(selfie=("y", "Selfie punch-in"), live=("y", "Yes"), route=("y", "Route replay, daily distance"),
-           geofence=("p", "Coming soon"), visits=("y", "Check-in form"), expenses=("y", "Receipts"),
+           geofence=("p", "Alerts, does not block punches"), visits=("y", "Check-in form"), expenses=("y", "Receipts"),
            leave=("x", "Not available"), payroll=("p", "CSV export for payroll"),
            offline=("p", "Location gathered offline; punch-in needs a connection"),
            biometric=("x", "Not available"), free=("y", "Up to 10 users")),
-    key_features=["Selfie punch-in", "Live location", "Route replay and daily distance", "Visit check-in form", "Expense receipts and CSV export"],
+    key_features=["Selfie punch-in", "Live location", "Route replay and daily distance", "Visit check-in form", "Expense receipts and CSV export", "Shifts with geofence alerts", "AI assistant"],
     y1=0.69, renew=0.70,
 )
 

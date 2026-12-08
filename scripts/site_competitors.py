@@ -27,7 +27,7 @@ ALL_BASE = {"gps", "attendance"}
 # yearly cost in rupees for u users; the upper end of the range
 C = [
     dict(key="trackfolks", name="TrackFolks", url="/", tier="Pay as you grow", cost="₹100", setup="₹0",
-         feats="GPS, Selfie Attendance, Distance, Route Timeline, Visit Forms, Geofencing coming soon", note="First 10 users free. Capped at $499 a year.",
+         feats="GPS, Selfie Attendance, Distance, Route Timeline, Visit Forms, Shifts, Geofence Alerts, AI Assistant", note="First 10 users free. Capped at $499 a year.",
          has={"gps", "attendance", "distance", "route", "visits", "face", "geofence", "free", "nosetup"}),
     dict(key="unolo", name="Unolo", url="https://unolo.com/", tier="Basic Plan", cost="~₹200 – ₹250", setup="₹0",
          feats="GPS, Attendance, Distance, Visit Forms", note="Starter (~₹100–₹150) lacks TA/conveyance claims.",
