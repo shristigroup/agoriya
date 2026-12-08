@@ -123,6 +123,13 @@ class LocalStorageService {
     await _userBox.delete(AppConstants.currentUserKey);
   }
 
+  // ─── AI assistant consent ─────────────────────────────────────────────────
+
+  /// Whether this user agreed to the assistant sending data to Google's AI.
+  static bool hasAiConsent(String userId) => _userBox.get('ai_consent_$userId') == true;
+
+  static Future<void> saveAiConsent(String userId) => _userBox.put('ai_consent_$userId', true);
+
   // ─── Tracking (own user) ──────────────────────────────────────────────────
 
   /// Saves a TrackingModel keyed by its doc ID ('{date}_{HHmmss}').

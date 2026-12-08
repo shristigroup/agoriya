@@ -23,12 +23,17 @@ import '../screens/punch_animations_screen.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_event.dart';
 import '../../reports/screens/reports_screen.dart';
+import '../../assistant/assistant_screen.dart';
 import '../../history/screens/history_screen.dart';
 import '../../../services/app_version_service.dart';
 import '../../../services/auto_punch_out_report.dart';
 import '../../../services/oem_settings_service.dart';
 import '../../../services/device_info_service.dart';
 import '../../../services/notification_service.dart';
+import '../../../core/utils/shift_check.dart';
+import '../../../services/device_timezone.dart';
+import '../../../services/shift_service.dart';
+import '../widgets/geofence_dialog.dart';
 
 class HomeScreen extends StatefulWidget {
   /// When set, this is a manager viewing a report's home screen
@@ -70,6 +75,23 @@ class _HomeScreenState extends State<HomeScreen>
     });
     if (!_isReadOnly) {
       _checkNotificationPermission();
+      ShiftActionBus.pending.addListener(_onShiftAction);
+    }
+  }
+
+  /// A tapped shift reminder: open the punch-in or punch-out flow, if it still
+  /// applies. Waits (leaves the request pending) until the home screen has loaded.
+  void _onShiftAction() {
+    final action = ShiftActionBus.pending.value;
+    if (action == null || _isReadOnly || !mounted) return;
+    final s = context.read<HomeBloc>().state;
+    if (s is! HomeLoaded) return;
+    ShiftActionBus.pending.value = null;
+    final punchedIn = s.tracking != null && s.tracking!.isPunchedIn;
+    if (action == 'in' && !punchedIn) {
+      _handlePunchIn(s);
+    } else if (action == 'out' && punchedIn) {
+      _handlePunchOut();
     }
   }
 
@@ -125,6 +147,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    ShiftActionBus.pending.removeListener(_onShiftAction);
     WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     super.dispose();
@@ -454,6 +477,9 @@ class _HomeScreenState extends State<HomeScreen>
     await _maybeShowPunchInGuides();
     if (!mounted) return;
 
+    final shiftCheck = await _punchCheckWithShiftBoundaryAndLocation(state, isPunchIn: true);
+    if (!shiftCheck.proceed || !mounted) return;
+
     final file = await Navigator.of(context).push<File>(
       MaterialPageRoute(builder: (_) => const PunchInCameraScreen()),
     );
@@ -470,7 +496,8 @@ class _HomeScreenState extends State<HomeScreen>
 
       if (mounted) _dismissLoadingDialog();
 
-      context.read<HomeBloc>().add(PunchInEvent(imageUrl));
+      context.read<HomeBloc>().add(
+          PunchInEvent(imageUrl, anomaly: shiftCheck.anomaly));
 
       // Build a minimal tracking for the animation screen while the real
       // punch-in is processed by HomeBloc in the background.
@@ -530,7 +557,11 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     );
     if (confirmed == true && mounted) {
-      context.read<HomeBloc>().add(PunchOutEvent());
+      final shiftCheck = await _punchCheckWithShiftBoundaryAndLocation(
+          state is HomeLoaded ? state : null,
+          isPunchIn: false);
+      if (!shiftCheck.proceed || !mounted) return;
+      context.read<HomeBloc>().add(PunchOutEvent(anomaly: shiftCheck.anomaly));
       _openPunchOutScreen();
     }
   }
@@ -555,6 +586,36 @@ class _HomeScreenState extends State<HomeScreen>
         bloc.add(HomeInitEvent(_targetUserId));
       }
     });
+  }
+
+  /// Compares this punch-in / punch-out with the user's shift (if they have
+  /// one): late or early, and far from the shift's place. If they are far, asks
+  /// first. `proceed` false means they chose not to carry on.
+  Future<({bool proceed, Map<String, dynamic>? anomaly})> _punchCheckWithShiftBoundaryAndLocation(
+      HomeLoaded? loaded,
+      {required bool isPunchIn}) async {
+    final shift = await ShiftService.myShift();
+    if (shift == null) return (proceed: true, anomaly: null);
+    final position = await ShiftService.lastKnown(loaded);
+    final check = evaluateShift(
+        shift: shift,
+        isPunchIn: isPunchIn,
+        now: DateTime.now(),
+        position: position,
+        deviceTimezone: await DeviceTimezone.get());
+    var warned = false;
+    if (check.needsWarning) {
+      if (!mounted) return (proceed: false, anomaly: null);
+      final choice = await showGeofenceDialog(
+        context,
+        distanceM: check.geo.distanceM!.round(),
+        placeName: check.target?.name ?? 'the location',
+      );
+      if (choice == GeofenceChoice.openMaps) await openGoogleMaps();
+      if (choice != GeofenceChoice.carryOn) return (proceed: false, anomaly: null);
+      warned = true;
+    }
+    return (proceed: true, anomaly: check.anomaly(warnedAndContinued: warned));
   }
 
   void _showLoadingDialog(String message) {
@@ -849,6 +910,9 @@ class _HomeScreenState extends State<HomeScreen>
   Widget build(BuildContext context) {
     return BlocConsumer<HomeBloc, HomeState>(
       listener: (context, state) {
+        if (state is HomeLoaded) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _onShiftAction());
+        }
         if (state is PunchInSuccess) {
           context.read<HomeBloc>().add(HomeInitEvent(_targetUserId));
         } else if (state is PunchOutSuccess) {
@@ -915,6 +979,10 @@ class _HomeScreenState extends State<HomeScreen>
                     Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => const ReportsScreen(),
                     ));
+                  } else if (val == 'track_bot') {
+                    Navigator.of(context).push(MaterialPageRoute(
+                      builder: (_) => const AssistantScreen(),
+                    ));
                   } else if (val == 'logout') {
                     _handleLogout();
                   } else if (val == 'delete_account') {
@@ -925,7 +993,7 @@ class _HomeScreenState extends State<HomeScreen>
                   const PopupMenuItem(
                     value: 'history',
                     child: Row(children: [
-                      Icon(Icons.history_rounded, size: 18),
+                      Icon(Icons.history_rounded, size: 18, color: AppTheme.primary),
                       SizedBox(width: 10),
                       Text('History'),
                     ]),
@@ -934,9 +1002,17 @@ class _HomeScreenState extends State<HomeScreen>
                     const PopupMenuItem(
                       value: 'reports',
                       child: Row(children: [
-                        Icon(Icons.people_alt_rounded, size: 18),
+                        Icon(Icons.people_alt_rounded, size: 18, color: AppTheme.primary),
                         SizedBox(width: 10),
-                        Text('Reports'),
+                        Text('People Under Me'),
+                      ]),
+                    ),
+                    const PopupMenuItem(
+                      value: 'track_bot',
+                      child: Row(children: [
+                        Icon(Icons.smart_toy_outlined, size: 18, color: AppTheme.primary),
+                        SizedBox(width: 10),
+                        Text('Track Bot'),
                       ]),
                     ),
                     const PopupMenuItem(

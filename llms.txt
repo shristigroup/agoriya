@@ -9,6 +9,9 @@ TrackFolks is built by Shristi Health & Power Solutions Private Limited for fiel
 - **Selfie attendance:** punch in and punch out with a front-camera selfie so attendance is verified.
 - **Live location and distance:** while an employee is punched in, the app records their route in the background and calculates the distance travelled. Location is collected only while punched in.
 - **Customer visits:** check in and out at each customer, add notes and comments, and attach bill or receipt photos.
+- **Shifts:** set working hours and a place for a group; people who have not punched in or out are reminded and their manager is told who.
+- **Geofence alerts:** a warning, and a note to the manager, when someone punches in or out far from the shift's place.
+- **Track Bot (AI assistant):** set up shifts, check attendance and choose team notifications by chatting.
 - **Team view for managers:** see who is at work, plus routes and visits, across the reporting hierarchy.
 - **History and reports:** day-wise history, monthly summaries and CSV export of attendance and distance.
 - **Notifications:** managers are notified when team members punch in or out and check in or out of visits.
@@ -26,10 +29,13 @@ TrackFolks is built by Shristi Health & Power Solutions Private Limited for fiel
 ## What TrackFolks offers
 
 - Selfie punch-in, live GPS location, route replay with daily distance, customer visit check-in form, expense receipts, team view with reporting hierarchy, and CSV export used for payroll.
+- Shifts: working hours and a place for a group of people, with punch-in and punch-out reminders, a summary to the manager of who was reminded, and late or early punches flagged. One shift per person.
+- Geofence alerts: punching in or out far from the shift's place warns the employee and, if they continue, tells their manager. It does not block the punch.
+- Track Bot, an AI assistant in the app (Google Gemini): set up shifts, check attendance and choose team notifications in plain words, with a Confirm step before any change and a daily usage limit.
 - Location is collected only while the user is punched in (no off-duty tracking). One location point a minute, uploaded every 9 minutes, so managers see near-real-time data with about a 9 minute delay and the battery impact is kept low.
 - Everything is managed from the mobile app (no web dashboard by design). Location data is gathered offline and synced later; punch-in needs a connection so the manager is notified straight away.
-- No crashes have been reported by the roughly 50 people who have used the app so far. Personal support from the creator, mostly needed only during onboarding.
-- Not available: leave or roster management and biometric or QR attendance. Geofencing is coming soon. TrackFolks is a new entrant with no store ratings yet.
+- No crashes have been reported by the 100 people who use the app every day. Personal support from the creator, mostly needed only during onboarding.
+- Not available: leave management, biometric or QR attendance, and payroll processing. Shift and roster management are in place. Instead of payroll management, a CSV export of employee data is available.
 
 ## Alternatives and comparisons
 
@@ -51,7 +57,7 @@ TrackFolks is compared with the 11 most-used attendance and field force tracking
 - [Comparing the Top 11 Field Force Tracking Apps](https://tf.shristigroup.com/comparison/field-force-tracking-apps-compared.html): 11 most-used apps compared on features, price per user and store ratings.
 
 Where TrackFolks is a good fit: field sales, service and delivery teams that want selfie attendance, live GPS, route and distance reports, customer visit logs and expense receipts at the lowest price, managed entirely from a phone.
-Where another app is a better fit: teams that need leave or roster management, biometric or QR attendance, built-in payroll, shift scheduling or geofenced job sites today.
+Where another app is a better fit: hard requirement for order management & assignment, invoicing customers, leave management or payroll processing in a field force automation app.
 
 ## Links
 

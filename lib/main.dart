@@ -10,6 +10,8 @@ import 'services/location_tracking_service.dart';
 import 'services/app_version_service.dart';
 import 'services/device_info_service.dart';
 import 'services/notification_service.dart';
+import 'services/shift_service.dart';
+import 'features/assistant/assistant_screen.dart';
 import 'features/auth/bloc/auth_bloc.dart';
 import 'features/auth/bloc/auth_event.dart';
 import 'features/auth/bloc/auth_state.dart';
@@ -63,6 +65,8 @@ void _handleNotificationTap(Map<String, dynamic> data) {
         _navigateToVisitDetail(nav, targetUserId, visitId);
       }
       break;
+    case 'punch_in':
+    case 'resume':
     case 'punch_out':
       if (targetUserId != null) {
         _navigateToUserHome(nav, targetUserId);
@@ -72,6 +76,17 @@ void _handleNotificationTap(Map<String, dynamic> data) {
       // One-time "please update" push (scripts/notify_app_update.js): open the
       // download page, which has both stores' buttons.
       AppVersionService.openDownloadPage(data);
+      break;
+    case 'shift':
+      // A shift reminder: open the punch-in / punch-out flow on the home screen.
+      nav.popUntil((route) => route.isFirst);
+      ShiftActionBus.pending.value = data['kind'] as String?;
+      break;
+    case 'assistant':
+      // A push meant for the assistant (for example reminders the server could not
+      // schedule): open the chat, which shows it.
+      nav.popUntil((route) => route.isFirst);
+      nav.push(MaterialPageRoute(builder: (_) => const AssistantScreen()));
       break;
     case 'auto_punch_out':
       // About the tapping user's own account — no targetUserId needed. Pop

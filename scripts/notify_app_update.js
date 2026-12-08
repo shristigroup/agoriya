@@ -65,6 +65,7 @@ Options:
   --body "<text>"    notification text  (default: "${DEFAULT_BODY}")
   --url <url>        page a tap opens for everyone, on builds 3.0.0+20 and later
                      (default: the user's Config/app.<platform>.storeUrl, else ${DEFAULT_DOWNLOAD_URL})
+  --all              everyone with a push token, including those on the latest build
   --yes              with --send: skip the "type send" question
   --help             show this
 
@@ -82,7 +83,7 @@ if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
 }
 
 const FLAGS_WITH_VALUE = ["--code", "--title", "--body", "--url", "--user"];
-const FLAGS = [...FLAGS_WITH_VALUE, "--send", "--dry-run", "--yes"];
+const FLAGS = [...FLAGS_WITH_VALUE, "--send", "--dry-run", "--yes", "--all"];
 for (let i = 0; i < args.length; i++) {
   if (FLAGS_WITH_VALUE.includes(args[i])) { i++; continue; } // its value is checked by opt()
   if (!FLAGS.includes(args[i])) {
@@ -111,6 +112,7 @@ if (SEND === DRY_RUN) {
   process.exit(1);
 }
 const YES = args.includes("--yes");
+const ALL = args.includes("--all"); // everyone with a token, whatever their build
 const USER_IDS = [...new Set((opt("--user") || "").split(",").map((x) => x.trim()).filter(Boolean))];
 if (args.includes("--user") && USER_IDS.length === 0) {
   // e.g. --user "," must not quietly fall back to messaging everyone.
@@ -186,7 +188,7 @@ const db = admin.firestore();
     const platform = u.platform === "ios" || u.platform === "android" ? u.platform : null;
     // --user: always selected (that is what you asked for). Otherwise unknown build, or unknown platform: assume old.
     // Known build: compare with that platform's latest (a platform with no latestBuild is skipped).
-    const isOld = USER_MODE || build === null || platform === null || build < latest[platform];
+    const isOld = USER_MODE || ALL || build === null || platform === null || build < latest[platform];
     if (!isOld) { skipped.upToDate++; continue; }
     targets.push({
       id: d.id,

@@ -1,0 +1,211 @@
+/* The looping phone demos in the features grid (shift, geofence, selfie, visit).
+   Drawn in CSS, sized in container units so they scale with the phone frame.
+   Each demo has one clock: every animation inside it lasts --t and starts at 0,
+   so the percentages in the keyframes are moments on that clock. */
+.demo { container-type: inline-size; width: 100%; height: 100%; }
+.demo .screen {
+  position: relative; width: 100%; height: 100%; overflow: hidden;
+  font-size: 5.6cqw; line-height: 1.35; color: #2b1d1d; background: #faf6f6; text-align: left;
+}
+.demo * { box-sizing: border-box; }
+.demo .scene, .demo .a {
+  animation-duration: var(--t); animation-iteration-count: infinite; animation-timing-function: ease;
+  animation-fill-mode: both;
+}
+.demo .scene { position: absolute; inset: 0; display: flex; flex-direction: column; opacity: 0; }
+.demo-shift { --t: 18s; }
+.demo-selfie { --t: 9s; }
+.demo-fence { --t: 14s; }
+.demo-visit { --t: 14s; }
+
+.demo .bar { background: #8B1A1A; color: #fff; font-weight: 700; padding: 1.4em 1em .8em; }
+.demo .body { flex: 1; padding: .8em; display: flex; flex-direction: column; gap: .7em; }
+.demo .msg { max-width: 86%; padding: .55em .8em; border-radius: 1em; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.demo .me { align-self: flex-end; background: #8B1A1A; color: #fff; }
+.demo .card { background: #fff; border: 1px solid #d9b8b8; border-radius: .9em; padding: .8em; }
+.demo .card b { display: block; margin-bottom: .3em; }
+.demo .btn {
+  position: relative; display: block; margin-top: .7em; padding: .6em; border-radius: .7em;
+  background: #8B1A1A; color: #fff; font-weight: 700; text-align: center;
+}
+.demo .btn.ghost { background: #fff; color: #8B1A1A; border: 1px solid #8B1A1A; }
+.demo .done { color: #1b7f4b; font-weight: 700; text-align: center; }
+
+/* a finger tap */
+.demo .tap {
+  position: absolute; left: 62%; top: 50%; width: 2.6em; height: 2.6em; margin: -1.3em 0 0 -1.3em;
+  border-radius: 50%; background: rgba(40,20,20,.28); border: 2px solid rgba(255,255,255,.85); opacity: 0;
+}
+
+/* a drawn map */
+.demo .map { position: relative; flex: 1; overflow: hidden; background: #ece7df; }
+.demo .land { position: absolute; inset: -25%;
+  background:
+    linear-gradient(90deg, transparent 46%, #fff 46% 52%, transparent 52%),
+    linear-gradient(0deg, transparent 58%, #fff 58% 63%, transparent 63%),
+    repeating-linear-gradient(90deg, transparent 0 3.6em, #fff 3.6em 4em),
+    repeating-linear-gradient(0deg, transparent 0 4.4em, #fff 4.4em 4.8em); }
+.demo .park { position: absolute; left: 12%; top: 22%; width: 26%; height: 17%; background: #cfe3c4; border-radius: .6em; }
+.demo .water { position: absolute; right: 6%; bottom: 12%; width: 32%; height: 14%; background: #bcd8ee; border-radius: 40%; }
+.demo .pin { position: absolute; left: 50%; top: 50%; width: 1.9em; height: 1.9em; margin: -2.3em 0 0 -.95em;
+  background: #c8372d; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+.demo .pin::after { content: ""; position: absolute; inset: .55em; background: #fff; border-radius: 50%; }
+.demo .search { position: absolute; left: .8em; right: .8em; top: .8em; background: #fff; border-radius: .8em;
+  padding: .6em .8em; box-shadow: 0 2px 8px rgba(0,0,0,.18); color: #6b5a5a; }
+.demo .foot { background: #fff; padding: .2em .8em .9em; }
+
+/* ── shift demo ── */
+.demo .bot { display: flex; gap: .5em; align-items: flex-start; }
+.demo .face { flex: none; width: 2em; height: 2em; border-radius: 50%; background: #f1dede; display: flex; align-items: center; justify-content: center; }
+.demo .stack { flex: 1; display: grid; justify-items: start; align-items: start; }
+.demo .stack > * { grid-area: 1 / 1; }
+.demo .dots { display: flex; gap: .3em; padding: .8em; }
+.demo .dots i { width: .45em; height: .45em; border-radius: 50%; background: #8B1A1A; animation-name: sh-dot; }
+.demo .inputbar { display: flex; align-items: center; gap: .5em; padding: .6em; background: #fff; border-top: 1px solid #eadede; }
+.demo .input { flex: 1; display: grid; align-items: center; min-height: 3.8em; padding: .4em .8em; border: 1px solid #d9b8b8; border-radius: 1.2em; }
+.demo .input > * { grid-area: 1 / 1; }
+.demo .hint { color: #a08f8f; }
+.demo .typed span { display: block; width: max-content; }
+.demo .send { position: relative; flex: none; width: 2.6em; height: 2.6em; border-radius: 50%; background: #8B1A1A; color: #fff; display: flex; align-items: center; justify-content: center; }
+.demo .send .tap { left: 50%; }
+.demo-shift .s1 { animation-name: sh-s1; }
+.demo-shift .s2 { animation-name: sh-s2; }
+.demo-shift .s3 { animation-name: sh-s3; }
+.demo-shift .hint.a { animation-name: sh-hint; }
+.demo-shift .typed { animation-name: sh-typed; }
+.demo-shift .type1 { animation-name: sh-type1; animation-timing-function: steps(23); }
+.demo-shift .type2 { animation-name: sh-type2; animation-timing-function: steps(19); }
+.demo-shift .t0 { animation-name: sh-t0; }
+.demo-shift .m1 { animation-name: sh-m1; }
+.demo-shift .m2 { animation-name: sh-m2; }
+.demo-shift .dots { animation-name: sh-dots; }
+.demo-shift .dots i:nth-child(2) { animation-delay: .18s; }
+.demo-shift .dots i:nth-child(3) { animation-delay: .36s; }
+.demo-shift .reply { animation-name: sh-reply; }
+.demo-shift .t1 { animation-name: sh-t1; }
+.demo-shift .land, .demo-shift .park, .demo-shift .water { animation-name: sh-pan; }
+.demo-shift .t2 { animation-name: sh-t2; }
+.demo-shift .t3 { animation-name: sh-t3; }
+.demo-shift .ok { animation-name: sh-ok; }
+.demo .dots i { animation-duration: .9s !important; }
+@keyframes sh-dot { 0%, 60%, 100% { opacity: .25; transform: none; } 30% { opacity: 1; transform: translateY(-.3em); } }
+@keyframes sh-s1 { 0%, 51% { opacity: 1; } 53%, 100% { opacity: 0; } }
+@keyframes sh-s2 { 0%, 51% { opacity: 0; } 53%, 73% { opacity: 1; } 75%, 100% { opacity: 0; } }
+@keyframes sh-s3 { 0%, 73% { opacity: 0; } 75%, 98% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes sh-hint { 0%, 2.9% { opacity: 1; } 3%, 23% { opacity: 0; } 23.1%, 100% { opacity: 1; } }
+@keyframes sh-typed { 0%, 23% { opacity: 1; } 23.1%, 100% { opacity: 0; } }
+@keyframes sh-type1 { 0%, 3% { clip-path: inset(0 100% 0 0); } 11%, 100% { clip-path: inset(0 0 0 0); } }
+@keyframes sh-type2 { 0%, 11% { clip-path: inset(0 100% 0 0); } 18%, 100% { clip-path: inset(0 0 0 0); } }
+@keyframes sh-t0 { 0%, 19% { opacity: 0; transform: scale(1.5); } 21%, 23% { opacity: 1; transform: scale(1); } 25%, 100% { opacity: 0; } }
+@keyframes sh-m1 { 0%, 23% { opacity: 0; transform: translateY(.8em); } 26%, 100% { opacity: 1; transform: none; } }
+@keyframes sh-m2 { 0%, 28% { opacity: 0; } 30%, 100% { opacity: 1; } }
+@keyframes sh-dots { 0%, 38% { opacity: 1; } 39%, 100% { opacity: 0; } }
+@keyframes sh-reply { 0%, 38% { opacity: 0; } 41%, 100% { opacity: 1; } }
+@keyframes sh-t1 { 0%, 45% { opacity: 0; transform: scale(1.5); } 47%, 50% { opacity: 1; transform: scale(1); } 52%, 100% { opacity: 0; } }
+@keyframes sh-pan { 0%, 55% { transform: translate(14%, 11%); } 65%, 100% { transform: translate(0, 0); } }
+@keyframes sh-t2 { 0%, 67% { opacity: 0; transform: scale(1.5); } 69%, 72% { opacity: 1; transform: scale(1); } 74%, 100% { opacity: 0; } }
+@keyframes sh-t3 { 0%, 83% { opacity: 0; transform: scale(1.5); } 85%, 87% { opacity: 1; transform: scale(1); } 89%, 100% { opacity: 0; } }
+@keyframes sh-ok { 0%, 88% { opacity: 0; } 90%, 100% { opacity: 1; } }
+
+/* ── selfie demo ── */
+.demo .camera { background: #14100f; color: #fff; align-items: center; justify-content: space-between; padding: 2.4em 1em 1.4em; }
+.demo .view { position: relative; width: 100%; height: 62%; display: flex; align-items: center; justify-content: center; }
+.demo .person { width: 80%; }
+.demo .frame { position: absolute; left: 22%; right: 22%; top: 12%; bottom: 28%; border: .22em dashed #fff; border-radius: 50%; }
+.demo .shutter { position: relative; width: 3.8em; height: 3.8em; border-radius: 50%; background: #fff; box-shadow: 0 0 0 .25em #14100f, 0 0 0 .5em #fff; }
+.demo .shutter .tap { left: 50%; background: rgba(139,26,26,.45); }
+.demo .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.demo-selfie img { width: 100%; height: 100%; object-fit: cover; }
+.demo-selfie .s1 { animation-name: se-s1; }
+.demo-selfie .s3 { animation-name: se-s3; }
+.demo-selfie .person { animation-name: se-person; }
+.demo-selfie .frame { animation-name: se-frame; }
+.demo-selfie .t1 { animation-name: se-t1; }
+.demo-selfie .flash { animation-name: se-flash; }
+@keyframes se-s1 { 0%, 56% { opacity: 1; } 60%, 100% { opacity: 0; } }
+@keyframes se-s3 { 0%, 56% { opacity: 0; } 60%, 96% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes se-person { 0% { transform: translate(-18%, 6%); } 22%, 100% { transform: none; } }
+@keyframes se-frame { 0%, 26% { border-color: #fff; border-style: dashed; } 30%, 100% { border-color: #2fd27c; border-style: solid; } }
+@keyframes se-t1 { 0%, 38% { opacity: 0; transform: scale(1.5); } 42%, 47% { opacity: 1; transform: scale(1); } 50%, 100% { opacity: 0; } }
+@keyframes se-flash { 0%, 46% { opacity: 0; } 49% { opacity: 1; } 55%, 100% { opacity: 0; } }
+
+/* ── geofence demo ── */
+.demo-fence .lock { background: linear-gradient(170deg, #3b2f4a, #1d1a2b); color: #fff; padding: 1em .8em; text-align: center; }
+.demo .clock { font-size: 2.8em; font-weight: 300; margin: .5em 0 .4em; }
+.demo .note { position: relative; text-align: left; background: rgba(255,255,255,.95); color: #2b1d1d; border-radius: 1em; padding: .7em .8em; }
+.demo .note small { display: block; color: #8a7a7a; font-size: .8em; }
+.demo .note b { display: block; }
+.demo .punch { align-items: center; justify-content: center; flex: 1; display: flex; flex-direction: column; gap: 1em; }
+.demo .round { position: relative; width: 8em; height: 8em; border-radius: 50%; background: #1b7f4b; color: #fff;
+  font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 .8em rgba(27,127,75,.15); }
+.demo .you { position: absolute; left: 22%; top: 20%; width: 1.1em; height: 1.1em; border-radius: 50%;
+  background: #2a78d6; border: .18em solid #fff; box-shadow: 0 0 0 .5em rgba(42,120,214,.22); }
+.demo .ring { position: absolute; left: 68%; top: 38%; width: 6em; height: 6em; margin: -3em 0 0 -3em; border-radius: 50%;
+  background: rgba(200,55,45,.14); border: 2px solid rgba(200,55,45,.55); }
+.demo .ring + .pin { left: 68%; top: 38%; }
+.demo .link { position: absolute; left: 25%; top: 22%; width: 48%; border-top: .18em dashed #8a7a7a; transform-origin: 0 0; transform: rotate(33deg); }
+.demo .dialog { position: absolute; left: .8em; right: .8em; bottom: 2.6em; background: #fff; border-radius: 1em; padding: .9em;
+  box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+.demo .dialog b { display: block; color: #c8372d; margin-bottom: .3em; }
+.demo .toast { position: absolute; left: .8em; right: .8em; bottom: .6em; background: #2b1d1d; color: #fff; border-radius: .7em; padding: .45em; text-align: center; font-size: .9em; }
+.demo-fence .s1 { animation-name: gf-s1; }
+.demo-fence .s2 { animation-name: gf-s2; }
+.demo-fence .s3 { animation-name: gf-s3; }
+.demo-fence .note { animation-name: gf-note; }
+.demo-fence .t1 { animation-name: gf-t1; }
+.demo-fence .t2 { animation-name: gf-t2; }
+.demo-fence .dialog { animation-name: gf-dialog; }
+.demo-fence .t3 { animation-name: gf-t3; }
+.demo-fence .toast { animation-name: gf-toast; }
+@keyframes gf-s1 { 0%, 29% { opacity: 1; } 32%, 100% { opacity: 0; } }
+@keyframes gf-s2 { 0%, 29% { opacity: 0; } 32%, 50% { opacity: 1; } 53%, 100% { opacity: 0; } }
+@keyframes gf-s3 { 0%, 50% { opacity: 0; } 53%, 97% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes gf-note { 0%, 6% { opacity: 0; transform: translateY(-2em); } 11%, 100% { opacity: 1; transform: none; } }
+@keyframes gf-t1 { 0%, 22% { opacity: 0; transform: scale(1.5); } 25%, 28% { opacity: 1; transform: scale(1); } 31%, 100% { opacity: 0; } }
+@keyframes gf-t2 { 0%, 43% { opacity: 0; transform: scale(1.5); } 46%, 49% { opacity: 1; transform: scale(1); } 52%, 100% { opacity: 0; } }
+@keyframes gf-dialog { 0%, 60% { opacity: 0; transform: translateY(2em); } 65%, 100% { opacity: 1; transform: none; } }
+@keyframes gf-t3 { 0%, 80% { opacity: 0; transform: scale(1.5); } 83%, 86% { opacity: 1; transform: scale(1); } 89%, 100% { opacity: 0; } }
+@keyframes gf-toast { 0%, 86% { opacity: 0; } 90%, 100% { opacity: 1; } }
+
+/* ── visit demo ── */
+.demo .field { background: #fff; border: 1px solid #e4d3d3; border-radius: .7em; padding: .4em .7em; min-height: 3.2em; }
+.demo .field small { display: block; color: #8a7a7a; font-size: .8em; }
+.demo .field span { display: block; }
+.demo .bill { position: relative; height: 9em; border: 2px dashed #d9b8b8; border-radius: .8em; background: #fff;
+  display: flex; align-items: center; justify-content: center; color: #8a7a7a; }
+.demo .receipt { position: absolute; top: .6em; bottom: .6em; width: 52%; background: #fffdf5; box-shadow: 0 2px 8px rgba(0,0,0,.18);
+  padding: .7em; display: flex; flex-direction: column; gap: .55em; color: #2b1d1d; }
+.demo .receipt i { height: .45em; background: #d8d0c8; border-radius: 1em; }
+.demo .receipt i:nth-child(even) { width: 65%; }
+.demo .receipt b { margin-top: auto; text-align: right; }
+.demo-visit .s1 { animation-name: vi-s1; }
+.demo-visit .s2 { animation-name: vi-s2; }
+.demo-visit .s3 { animation-name: vi-s3; }
+.demo-visit .m1 { animation-name: vi-m1; }
+.demo-visit .m2 { animation-name: vi-m2; }
+.demo-visit .t1 { animation-name: vi-t1; }
+.demo-visit .m3 { animation-name: vi-m3; }
+.demo-visit .m4 { animation-name: vi-m4; }
+.demo-visit .t2 { animation-name: vi-t2; }
+.demo-visit .m5 { animation-name: vi-m5; }
+.demo-visit .receipt { animation-name: vi-receipt; }
+.demo-visit .t3 { animation-name: vi-t3; }
+@keyframes vi-s1 { 0%, 29% { opacity: 1; } 32%, 100% { opacity: 0; } }
+@keyframes vi-s2 { 0%, 29% { opacity: 0; } 32%, 74% { opacity: 1; } 77%, 100% { opacity: 0; } }
+@keyframes vi-s3 { 0%, 74% { opacity: 0; } 77%, 97% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes vi-m1 { 0%, 5% { opacity: 0; } 9%, 100% { opacity: 1; } }
+@keyframes vi-m2 { 0%, 12% { opacity: 0; } 16%, 100% { opacity: 1; } }
+@keyframes vi-t1 { 0%, 22% { opacity: 0; transform: scale(1.5); } 25%, 28% { opacity: 1; transform: scale(1); } 31%, 100% { opacity: 0; } }
+@keyframes vi-m3 { 0%, 35% { opacity: 0; } 39%, 100% { opacity: 1; } }
+@keyframes vi-m4 { 0%, 42% { opacity: 0; } 46%, 100% { opacity: 1; } }
+@keyframes vi-t2 { 0%, 48% { opacity: 0; transform: scale(1.5); } 51%, 54% { opacity: 1; transform: scale(1); } 57%, 100% { opacity: 0; } }
+@keyframes vi-m5 { 0%, 55% { opacity: 1; } 58%, 100% { opacity: 0; } }
+@keyframes vi-receipt { 0%, 55% { opacity: 0; transform: translateY(1.5em); } 60%, 100% { opacity: 1; transform: none; } }
+@keyframes vi-t3 { 0%, 67% { opacity: 0; transform: scale(1.5); } 70%, 73% { opacity: 1; transform: scale(1); } 76%, 100% { opacity: 0; } }
+
+/* No movement wanted: show the last step of each demo. */
+@media (prefers-reduced-motion: reduce) {
+  .demo .scene, .demo .a { animation: none !important; }
+  .demo .s3 { opacity: 1; }
+  .demo .tap { display: none; }
+}

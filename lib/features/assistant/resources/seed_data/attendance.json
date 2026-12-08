@@ -1,0 +1,15 @@
+{
+  "explanation": "Attendance comes from sessions. A person punches in with a selfie and punches out, and the app records their route while they are punched in. If the phone stops sending its location for a while, the server first tries to wake the app and, if that fails, punches the person out automatically (an \"auto punch-out\"); they can resume the session.\nA day shows red in History, and the manager is told, when the person punched in late or out early for their shift (beyond that shift's grace minutes, 15 unless set), or punched in or out far from the shift's place.\nThe owner can see the attendance of people who report to them, directly or indirectly.",
+  "actions": {
+    "today": {
+      "description": "Today's status of the people who report to the owner: punched in (with the time), punched out, or not punched in, and the distance covered."
+    },
+    "history": {
+      "description": "One member's sessions in a month, per day: punch-in and out times, hours, distance, visits, auto punch-outs, and late, early or far-from-place flags. Only works for people who report to the owner.",
+      "params": {
+        "memberId": "Member id from member_list.",
+        "month": "Month as yyyy-MM. Defaults to the current month."
+      }
+    }
+  }
+}

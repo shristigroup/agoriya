@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TrackFolks — Field Force Tracker: Attendance, GPS &amp; Visits</title>
-  <meta name="description" content="TrackFolks is a simple field force tracker: selfie attendance, live GPS location and customer visit logs for Indian sales, service and delivery teams. Available on Android and iOS." />
+  <meta name="description" content="TrackFolks is a field force tracker for Indian teams: selfie attendance, live GPS, visit logs, shifts with geofence alerts and an AI assistant. Android and iOS." />
   <meta name="robots" content="index, follow, max-image-preview:large" />
   <meta name="theme-color" content="#8B1A1A" />
   <link rel="canonical" href="https://tf.shristigroup.com/" />
@@ -397,19 +397,10 @@
     .btn-outline:hover { background: rgba(255,255,255,0.12); }
     @media (max-width: 600px) { .hero-cta { justify-content: center; } }
 
-    /* ── Features: screenshots plus a column of three cards ── */
-    .features-section { max-width: 1100px; }
-    .features-section .feature-grid { grid-template-columns: repeat(4, 1fr); align-items: start; }
-    .feature-stack { grid-column: 4; grid-row: 1 / span 3; display: flex; flex-direction: column; gap: 12px; position: sticky; top: 16px; }
-    .feature-stack .claim { padding: 16px 18px; }
-    .feature-stack .claim h3 { font-size: 15px; margin-bottom: 5px; }
-    .feature-stack .claim p { font-size: 13px; }
-    .feature-stack .claim a { color: var(--red); font-weight: 700; text-decoration: none; }
-    @media (max-width: 900px) {
-      .features-section .feature-grid { grid-template-columns: 1fr 1fr; }
-      .feature-stack { grid-column: 1 / -1; grid-row: auto; position: static; }
-    }
-    @media (max-width: 480px) { .features-section .feature-grid { grid-template-columns: 1fr; } }
+    /* ── Features (a story, three to a row) and Why TrackFolks ── */
+    .features-section .feature-grid { align-items: start; }
+    .story-sub { font-size: 14px; color: var(--muted); margin: -6px 0 18px; line-height: 1.6; }
+    .claim a { color: var(--red); font-weight: 700; text-decoration: none; }
 
     /* ── Pricing: cheaper card and chart ── */
     .cheaper-card { background: var(--surface); border: 1.5px solid var(--gold); border-radius: 18px; padding: 22px 24px; margin-bottom: 14px; }
@@ -477,6 +468,11 @@
     .claim p { font-size: 12.5px; color: var(--muted); line-height: 1.6; }
     @media (max-width: 800px) { .claim-grid { grid-template-columns: 1fr 1fr; } }
     @media (max-width: 520px) { .claim-grid { grid-template-columns: 1fr; } }
+    .why-grid { grid-template-columns: repeat(4, 1fr); margin-top: 0; }
+    .why-icon { display: flex; align-items: center; height: 34px; margin-bottom: 8px; font-size: 28px; line-height: 1; }
+    .why-icon img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; }
+    @media (max-width: 800px) { .why-grid { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 520px) { .why-grid { grid-template-columns: 1fr; } }
 
     .pay-box { margin-top: 18px; background: var(--surface); border: 1.5px solid var(--divider); border-radius: 18px; padding: 24px 22px; text-align: center; }
     .pay-box h3 { font-size: 18px; font-weight: 800; color: var(--text); margin-bottom: 6px; }
@@ -519,6 +515,7 @@
       .feature-grid { grid-template-columns: 1fr; }
     }
   </style>
+  <link rel="stylesheet" href="assets/css/demos.css" />
 </head>
 <body>
 
@@ -667,60 +664,113 @@
     </div>
   </div>
 
-  <!-- ── Features ── -->
+  <!-- ── Features: one working day, in order ── -->
   <section class="features-section" id="features">
     <h2 class="section-label">Features</h2>
+    <p class="story-sub">A day with TrackFolks, from setting up the shift to running payroll.</p>
     <div class="feature-grid">
       <div class="feature-card">
-        <div class="feature-media"><video muted loop playsinline preload="none" poster="assets/media/route-replay.jpg" data-src="assets/media/route-replay.mp4" aria-label="Animated replay of a day's route drawn on the map"></video></div>
-        <h4 class="feature-title">Live route tracking, with replay</h4>
-        <p class="feature-desc">Your route is recorded in the background while you are punched in, and drawn on the map for you and your manager.</p>
+        <div class="feature-media"><div class="demo demo-shift" role="img" aria-label="Setting up a shift by chat: the owner asks for a Morning shift, marks the place on a map, and confirms it"><div class="screen" aria-hidden="true">
+          <div class="scene s1"><div class="bar">Track Bot</div><div class="body">
+            <div class="msg me a m1">Create a Morning shift, 9 to 6 at City Mall</div>
+            <div class="bot a m2"><span class="face">🤖</span><div class="stack">
+              <div class="msg dots a"><i class="a"></i><i class="a"></i><i class="a"></i></div>
+              <div class="reply a"><div class="msg">I couldn't find City Mall. Mark it on the map.</div><span class="btn">Pick location on map<span class="tap a t1"></span></span></div>
+            </div></div>
+          </div>
+          <div class="inputbar"><div class="input"><span class="hint a">Ask Track Bot…</span><div class="typed a"><span class="a type1">Create a Morning shift,</span><span class="a type2">9 to 6 at City Mall</span></div></div><span class="send">➤<span class="tap a t0"></span></span></div></div>
+          <div class="scene s2"><div class="bar">Pick location</div><div class="map"><div class="land a"></div><div class="park a"></div><div class="water a"></div><div class="pin"></div><div class="search">🔍 City Mall road</div></div>
+            <div class="foot"><span class="btn">Use this location<span class="tap a t2"></span></span></div></div>
+          <div class="scene s3"><div class="bar">Track Bot</div><div class="body">
+            <div class="bot"><span class="face">🤖</span><div class="card"><b>Create shift "Morning"</b>🕘 09:00 – 18:00<br>📍 City Mall, within 100 m<br>⏰ Reminder after 10 min<br>👥 Ravi, Sunita
+              <span class="btn">Confirm<span class="tap a t3"></span></span></div></div>
+            <div class="done a ok">✓ Shift created</div>
+          </div>
+          <div class="inputbar"><div class="input"><span class="hint">Ask Track Bot…</span></div><span class="send">➤</span></div></div>
+        </div></div></div>
+        <h4 class="feature-title">1. Set up the shift</h4>
+        <p class="feature-desc">Tell Track Bot, the AI agent in the app, the hours, the place and who is on it. If it can't find the place, mark it on the map. Nothing changes until you confirm.</p>
       </div>
       <div class="feature-card">
-        <div class="feature-media"><img src="assets/media/punched-in.jpg" width="420" height="914" loading="lazy" alt="TrackFolks punch-in confirmation screen" /></div>
-        <h4 class="feature-title">Selfie punch-in</h4>
-        <p class="feature-desc">Take a quick selfie when you punch in for verified attendance records.</p>
+        <div class="feature-media"><div class="demo demo-fence" role="img" aria-label="A punch-in reminder arrives, the employee taps it and punches in, and is warned that they are far from the shift's place"><div class="screen" aria-hidden="true">
+          <div class="scene s1 lock"><div class="clock">9:10</div>
+            <div class="note a"><small>TrackFolks · now</small><b>Time to punch in</b>It's been 10 minutes since your Morning shift started.<span class="tap a t1"></span></div></div>
+          <div class="scene s2"><div class="bar">TrackFolks</div><div class="punch"><div class="round">Punch In<span class="tap a t2"></span></div>Morning shift · City Mall</div></div>
+          <div class="scene s3"><div class="bar">Punch In</div><div class="map"><div class="land a"></div><div class="park a"></div><div class="water a"></div><div class="link"></div><div class="ring"></div><div class="pin"></div><div class="you"></div>
+            <div class="dialog a"><b>You are far from City Mall</b>About 1.2 km away.<span class="btn ghost">Open Google Maps</span><span class="btn">Continue<span class="tap a t3"></span></span></div>
+            <div class="toast a">Your manager is told</div></div></div>
+        </div></div></div>
+        <h4 class="feature-title">2. Punch in/out reminders, Geofence support</h4>
+        <p class="feature-desc">Anyone not punched in is reminded, and their manager is told who. Punch in far from the place and you are warned; carry on and your manager knows.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-media"><div class="demo demo-selfie" role="img" aria-label="The camera captures the employee's face, then the punched-in screen is shown"><div class="screen" aria-hidden="true">
+          <div class="scene s1 camera"><div class="hint">Take a selfie to punch in</div>
+            <div class="view"><svg class="a person" viewBox="0 0 100 120"><path d="M10 120c0-26 18-36 40-36s40 10 40 36z" fill="#3f6fb0"/><rect x="42" y="70" width="16" height="18" fill="#c98e66"/><ellipse cx="50" cy="48" rx="26" ry="31" fill="#dca478"/><path d="M23 46c-3-24 12-34 28-34s30 10 26 35c-6-12-10-17-14-19-9 9-26 12-40 18z" fill="#2b1d1d"/><circle cx="40" cy="50" r="3" fill="#2b1d1d"/><circle cx="60" cy="50" r="3" fill="#2b1d1d"/><path d="M40 63q10 9 20 0" fill="none" stroke="#7a3b2e" stroke-width="2.5" stroke-linecap="round"/></svg><div class="frame a"></div></div>
+            <div class="shutter"><span class="tap a t1"></span></div><div class="flash a"></div></div>
+          <div class="scene s3"><img src="assets/media/punched-in.jpg" width="420" height="914" loading="lazy" alt="" /></div>
+        </div></div></div>
+        <h4 class="feature-title">3. Punch in with a selfie</h4>
+        <p class="feature-desc">A quick selfie records who is at work, and the day's route starts. This avoids proxy attendance, and managers can see each employee's punch-in photo.</p>
       </div>
       <div class="feature-card">
         <div class="feature-media"><img src="assets/media/resume-session.jpg" width="420" height="914" loading="lazy" alt="Resume Session or Fresh Punch In options" /></div>
-        <h4 class="feature-title">Punched out by mistake? Resume</h4>
-        <p class="feature-desc">Resume your session instead of starting the day over.</p>
-      </div>
-      <div class="feature-stack">
-        <div class="claim"><h3>Reliable</h3><p>Used by 100 users every day, for 10 hours a day. No crash reported.</p></div>
-        <div class="claim"><h3>Easy on the battery</h3><p>Location saving is tuned so managers see data in time, without aggressive location sync. With no internet, locations are stored on the phone and synced once you are back online.</p></div>
-        <div class="claim"><h3>Personal support from the creator</h3><p>The creator answers on WhatsApp personally. <a href="#contact">Contact →</a></p></div>
-      </div>
-      <div class="feature-card">
-        <div class="feature-media"><img src="assets/media/history.jpg" width="420" height="914" loading="lazy" alt="Daily history list with hours, distance and visits" /></div>
-        <h4 class="feature-title">Daily and monthly history</h4>
-        <p class="feature-desc">Every day's hours, distance and visits, plus monthly totals.</p>
+        <h4 class="feature-title">4. Punched out by mistake? Resume</h4>
+        <p class="feature-desc">Resume the session instead of starting the day over.</p>
       </div>
       <div class="feature-card">
         <div class="feature-media"><img src="assets/media/team-status.jpg" width="420" height="914" loading="lazy" alt="My Team list showing who is at work, punched out or not in" /></div>
-        <h4 class="feature-title">Live team status</h4>
-        <p class="feature-desc">See who is at work, who has punched out and who has not started, and invite people with your organisation code.</p>
+        <h4 class="feature-title">5. Managers see the team live</h4>
+        <p class="feature-desc">Who is at work, who has punched out and who has not started.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-media"><video muted loop playsinline preload="none" poster="assets/media/route-replay.jpg" data-src="assets/media/route-replay.mp4" aria-label="Animated replay of a day's route drawn on the map"></video></div>
+        <h4 class="feature-title">6. Accurate route tracking &amp; replay</h4>
+        <p class="feature-desc">The route is recorded in the background while punched in, and drawn on the map for the person and their manager.</p>
       </div>
       <div class="feature-card">
         <div class="feature-media"><video muted loop playsinline preload="none" poster="assets/media/team-view.jpg" data-src="assets/media/team-view.mp4" aria-label="Opening a team member's route and monthly summary"></video></div>
-        <h4 class="feature-title">Any team member's route and history</h4>
-        <p class="feature-desc">Open anyone's day to see their route, hours and distance, plus their monthly summary.</p>
+        <h4 class="feature-title">7. Look back at anyone's days</h4>
+        <p class="feature-desc">Open a team member's day to see their route, hours and distance, plus their monthly summary.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-media"><div class="demo demo-visit" role="img" aria-label="Logging a customer visit: checking in at a client, adding the expense and a photo of the bill"><div class="screen" aria-hidden="true">
+          <div class="scene s1"><div class="bar">Check In</div><div class="body">
+            <div class="field"><small>Client</small><span class="a m1">Sharma Traders</span></div>
+            <div class="field"><small>Location</small><span class="a m2">MG Road, Raipur</span></div>
+            <span class="btn">Check In<span class="tap a t1"></span></span>
+          </div></div>
+          <div class="scene s2"><div class="bar">Sharma Traders</div><div class="body">
+            <div class="field"><small>Visit notes</small><span class="a m3">Order for 20 units</span></div>
+            <div class="field"><small>Expense</small><span class="a m4">₹ 350</span></div>
+            <div class="bill"><span class="a m5">Tap to upload bill</span><div class="receipt a"><i></i><i></i><i></i><i></i><b>₹ 350</b></div><span class="tap a t2"></span></div>
+            <span class="btn">Save<span class="tap a t3"></span></span>
+          </div></div>
+          <div class="scene s3"><div class="bar">Visits</div><div class="body">
+            <div class="card"><b>Sharma Traders</b>MG Road, Raipur<br>Order for 20 units<br>₹ 350 · 🧾 bill attached</div>
+            <div class="done">✓ Your manager is told</div>
+          </div></div>
+        </div></div></div>
+        <h4 class="feature-title">8. Log visits and expenses</h4>
+        <p class="feature-desc">Check in at each customer, add notes, and record the expense with a photo of the bill.</p>
       </div>
       <div class="feature-card">
         <div class="feature-media"><video muted loop playsinline preload="none" poster="assets/media/export-csv.jpg" data-src="assets/media/export-csv.mp4" aria-label="Exporting a team attendance report as a CSV file"></video></div>
-        <h4 class="feature-title">Export monthly reports</h4>
-        <p class="feature-desc">Download a day-wise CSV of punch times and distance for your whole team.</p>
+        <h4 class="feature-title">9. Export for payroll</h4>
+        <p class="feature-desc">One CSV with each person's punch times, hours and distance, day by day. Need expenses in the export too? Ask us.</p>
       </div>
-      <div class="feature-card">
-        <div class="feature-icon">🏪</div>
-        <h4 class="feature-title">Visit &amp; expense logging</h4>
-        <p class="feature-desc">Log every client visit with location and notes, and attach expense receipts.</p>
-      </div>
-      <div class="feature-card">
-        <div class="feature-media"><video muted loop playsinline preload="none" poster="assets/media/delete-account.jpg" data-src="assets/media/delete-account.mp4" aria-label="Deleting an account and all its data from the app"></video></div>
-        <h4 class="feature-title">Delete your account anytime</h4>
-        <p class="feature-desc">Remove your account and all your data from the app in a few taps.</p>
-      </div>
+    </div>
+  </section>
+
+  <!-- ── Why TrackFolks ── -->
+  <section class="features-section" id="why">
+    <h2 class="section-label">Why TrackFolks</h2>
+    <p class="story-sub">Crashes are by far the biggest gripe in app store reviews of field tracking apps. Battery drain, wrong distance and slow support keep coming up too.</p>
+    <div class="claim-grid why-grid">
+      <div class="claim"><span class="why-icon" aria-hidden="true">💪</span><h3>Reliable</h3><p>Used by 100 users every day, for 10 hours a day. No crash reported.</p></div>
+      <div class="claim"><span class="why-icon" aria-hidden="true"><svg viewBox="0 0 32 18" width="30" height="17"><rect x="1" y="1" width="26" height="16" rx="3" fill="none" stroke="#1b7f4b" stroke-width="2"/><rect x="28.5" y="5.5" width="3" height="7" rx="1" fill="#1b7f4b"/><rect x="4" y="4" width="20" height="10" rx="1" fill="#2fae6b"/></svg></span><h3>Easy on the battery</h3><p>Location saving is tuned so managers see data in time, without aggressive location sync. With no internet, locations are stored on the phone and synced once you are back online.</p></div>
+      <div class="claim"><span class="why-icon" aria-hidden="true">🎯</span><h3>Accurate route and distance</h3><p>Distance is measured along the route staff actually travelled, with stray GPS points filtered out and the route snapped to roads.</p></div>
+      <div class="claim"><span class="why-icon" aria-hidden="true"><img src="https://cdn.jsdelivr.net/gh/pocha/mudbot@main/public/assets/profile-pic-long-hair.jpg" width="34" height="34" loading="lazy" alt="" /></span><h3>Support from the creator</h3><p>The creator answers on WhatsApp personally. <a href="#contact">Contact →</a></p></div>
     </div>
   </section>
 
@@ -735,7 +785,7 @@
 <table class="cmp">
 <thead><tr><th>Provider</th><th>Monthly Cost / User</th><th>Setup Fee</th><th>Core Field Features Included</th><th>Key Catch / Notes</th></tr></thead>
 <tbody>
-<tr class=us data-has="attendance distance face free geofence gps nosetup route visits"><td class="prov">TrackFolks</td><td class="price">$1.05</td><td>$0</td><td>GPS, Selfie Attendance, Distance, Route Timeline, Visit Forms, Geofencing coming soon</td><td>First 10 users free. Capped at $499 a year.</td></tr>
+<tr class=us data-has="attendance distance face free geofence gps nosetup route visits"><td class="prov">TrackFolks</td><td class="price">$1.05</td><td>$0</td><td>GPS, Selfie Attendance, Distance, Route Timeline, Visit Forms, Shifts, Geofence Alerts, AI Assistant</td><td>First 10 users free. Capped at $499 a year. No leave management yet; it is on the schedule.</td></tr>
 <tr data-has="attendance distance geofence gps nosetup visits"><td class="prov"><a href="https://unolo.com/" target="_blank" rel="noopener nofollow">Unolo</a></td><td class="price">~$2.11 – $2.63</td><td>$0</td><td>GPS, Attendance, Distance, Visit Forms</td><td>Starter (~$1.05–$1.58) lacks TA/conveyance claims.</td></tr>
 <tr data-has="attendance distance gps visits"><td class="prov"><a href="https://daytrack.in/" target="_blank" rel="noopener nofollow">dayTrack</a></td><td class="price">$2.62</td><td>$5.25 / user</td><td>GPS, Attendance, Distance, Visit/Beat Logs</td><td>Min. 2 users; ≤5 users locked into 12-mo upfront.</td></tr>
 <tr data-has="attendance distance free geofence gps nosetup visits"><td class="prov"><a href="https://www.fieldsense.in/" target="_blank" rel="noopener nofollow">FieldSense</a></td><td class="price">$2.63</td><td>$0 (or $105 assisted)</td><td>GPS, Attendance, Distance, Smart Forms</td><td>Free tier (≤10 users) lacks Smart Forms &amp; phone support.</td></tr>
@@ -949,7 +999,7 @@
     "alternateName": "TrackFolks Field Force Tracker",
     "description": "Field force tracking app for attendance, customer visits and live GPS location, built for sales, service and delivery teams.",
     "applicationCategory": "BusinessApplication",
-    "featureList": ["Selfie punch-in and punch-out for verified attendance", "Live GPS route tracking with route replay", "Customer visit check-ins with notes and expense receipts", "Daily and monthly attendance history", "Live team status for managers", "View any team member's route and history", "Export monthly team reports as CSV", "Location tracked only while punched in", "Delete your account and data from the app"],
+    "featureList": ["Selfie punch-in and punch-out for verified attendance", "Live GPS route tracking with route replay", "Customer visit check-ins with notes and expense receipts", "Daily and monthly attendance history", "Live team status for managers", "View any team member's route and history", "Export monthly team reports as CSV", "Shifts with punch-in and punch-out reminders", "Geofence alerts when punching far from the shift's place", "Track Bot AI assistant for shifts, attendance and notification settings", "Location tracked only while punched in", "Delete your account and data from the app"],
     "operatingSystem": "Android, iOS",
     "url": "https://tf.shristigroup.com/",
     "image": "https://tf.shristigroup.com/assets/images/og.png",

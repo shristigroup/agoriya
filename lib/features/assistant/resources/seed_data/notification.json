@@ -1,0 +1,14 @@
+{
+  "explanation": "Managers get notifications about the people who report to them directly. Each person chooses their own team activity level: \"all\" (the default: every punch in, punch out, resume and visit check-in and check-out), \"anomaly\" (only late punch in, early punch out, punching in or out far from the shift's place, and automatic punch out and resume), or \"none\". Tapping one of these opens that person's day or visit.\nSeparately, the shift summary arrives at every level: when people on a shift have not punched in or out some minutes after its start or end, they are reminded and their direct manager is sent the names, including anyone who could not be reached. The summary also appears in this chat.",
+  "actions": {
+    "get_team_level": {
+      "description": "Show the person's current team activity notification level."
+    },
+    "set_team_level": {
+      "description": "Propose changing which team activity notifications the person gets. Use it when they want to stop, reduce or turn back on notifications about their team.",
+      "params": {
+        "level": "all, anomaly or none."
+      }
+    }
+  }
+}

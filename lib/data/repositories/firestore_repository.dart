@@ -177,7 +177,7 @@ class FirestoreRepository {
   /// nothing, so when it throws, nothing was written.
   Future<void> closeTracking(
       String userId, String trackingId, DateTime stopTime,
-      {String? reason}) async {
+      {String? reason, Map<String, dynamic>? anomaly}) async {
     final ref = _trackingDoc(userId, trackingId);
     try {
       await _db.runTransaction((tx) async {
@@ -191,6 +191,7 @@ class FirestoreRepository {
           'autoClosedReason': FieldValue.delete(),
           'autoClosedDetail': FieldValue.delete(),
           if (reason != null) 'punchOutReason': reason,
+          if (anomaly != null) 'punchOutAnomaly': anomaly,
         });
       }, timeout: kUserWaitingWriteTimeout);
     } on FirebaseException catch (e) {
@@ -208,7 +209,7 @@ class FirestoreRepository {
   /// still succeed even though the locations array is at capacity.
   Future<void> closeTrackingFreeingSpace(
       String userId, String trackingId, DateTime stopTime,
-      {String? reason}) async {
+      {String? reason, Map<String, dynamic>? anomaly}) async {
     final ref = _trackingDoc(userId, trackingId);
     await _db.runTransaction((tx) async {
       final doc = await tx.get(ref);
@@ -224,6 +225,7 @@ class FirestoreRepository {
         'autoClosedReason': FieldValue.delete(),
         'autoClosedDetail': FieldValue.delete(),
         if (reason != null) 'punchOutReason': reason,
+        if (anomaly != null) 'punchOutAnomaly': anomaly,
       });
     }, timeout: kUserWaitingWriteTimeout);
   }
@@ -446,6 +448,13 @@ class FirestoreRepository {
     await _users.doc(userId).update(info);
   }
   // ─── Org Codes ───────────────────────────────────────────────────────────
+  /// Which team activity notifications this manager gets: all, anomaly or none.
+  Future<String> getTeamNotifications(String userId) async =>
+      ((await _users.doc(userId).get()).data() as Map?)?['teamNotifications'] as String? ?? 'all';
+
+  Future<void> setTeamNotifications(String userId, String level) =>
+      _users.doc(userId).update({'teamNotifications': level});
+
   CollectionReference get _codes =>
       _db.collection(AppConstants.codesCollection);
 

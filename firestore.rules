@@ -35,9 +35,125 @@ service cloud.firestore {
         !data.get('lastName', '').matches('[\\s\\S]*[.#$\\[\\]/][\\s\\S]*');
     }
 
-    // ─── Codes — public read; all writes via CF only (createOrgCode) ─────────
+    // Whether the caller is the owner of this org code (Codes/{code}.userId).
+    function isCodeOwner(code) {
+      return isSignedIn() &&
+        get(/databases/$(database)/documents/Codes/$(code)).data.get('userId', '')
+          == request.auth.token.userId;
+    }
+
+    // Whether the caller belongs to this org code.
+    function isOrgMember(code) {
+      return isSignedIn() &&
+        get(/databases/$(database)/documents/Users/$(request.auth.token.userId))
+          .data.get('code', '') == code;
+    }
+
+    function validShift(d) {
+      return d.keys().hasOnly(['name', 'timezone', 'startMinute', 'endMinute', 'endNextDay',
+                               'inLocation', 'outLocation', 'radiusM', 'userIds',
+                               'updatedAt', 'retryAt', 'graceMinutes', 'remindAfterMinutes']) &&
+        d.get('graceMinutes', 15) is int &&
+        d.get('graceMinutes', 15) >= 0 && d.get('graceMinutes', 15) <= 120 &&
+        d.get('remindAfterMinutes', 10) is int &&
+        d.get('remindAfterMinutes', 10) >= 0 && d.get('remindAfterMinutes', 10) <= 120 &&
+        d.get('timezone', '') is string && d.get('timezone', '').size() <= 64 &&
+        d.get('name', '') is string && d.get('name', '').size() <= 60 &&
+        d.get('userIds', []) is list && d.get('userIds', []).size() <= 500 &&
+        d.get('startMinute', 0) is int &&
+        d.get('startMinute', 0) >= 0 && d.get('startMinute', 0) < 1440 &&
+        d.get('endMinute', 0) is int &&
+        d.get('endMinute', 0) >= 0 && d.get('endMinute', 0) < 1440 &&
+        d.get('radiusM', 100) is int &&
+        d.get('radiusM', 100) >= 20 && d.get('radiusM', 100) <= 5000;
+    }
+
+    // Today's date in UTC (yyyy-MM-dd), the day key of the assistant's usage doc:
+    // the same day boundary for everyone.
+    function utcDate() {
+      let t = request.time;
+      return string(t.year()) + '-' + (t.month() < 10 ? '0' : '') + string(t.month())
+        + '-' + (t.day() < 10 ? '0' : '') + string(t.day());
+    }
+
+    // What the user lets be kept of their assistant chats (AssistantLogs/{user}.chat_storage):
+    // verbose (the default), error or none. Only the user changes it.
+    function chatStorage(userId) {
+      let p = /databases/$(database)/documents/AssistantLogs/$(userId);
+      return exists(p) ? get(p).data.get('chat_storage', 'verbose') : 'verbose';
+    }
+
+    // The daily AI credit limit, editable in Config/assistant without a deploy.
+    function assistantLimit() {
+      return 100; // the app gives each person fewer, by how many report to them
+    }
+
+    // ─── Codes — public read; the doc itself is written via CF only ──────────
     match /Codes/{code} {
       allow read: if true;
+
+      // Shifts: members read them (to find their own shift and its location),
+      // only the code's owner writes. Reminders are sent by a server function.
+      match /Shifts/{shiftId} {
+        allow read: if isCodeOwner(code) || isOrgMember(code);
+        allow create, update: if isCodeOwner(code) && validShift(request.resource.data);
+        allow delete: if isCodeOwner(code);
+      }
+    }
+
+    // ─── Config/assistant — the AI assistant's settings and texts: read-only for the app ─
+    match /Config/assistant {
+      allow read: if isSignedIn();
+
+      // The text written for the model: one doc per resource.
+      match /resources/{resource} {
+        allow read: if isSignedIn();
+      }
+    }
+
+    // ─── AI assistant: AssistantLogs/{user} ─────────────────────────────────
+    // The user's chat_storage setting (verbose | error | none); only they see or change it.
+    // Dates/{day}: credits = model calls used today (+1 at a time, up to the limit in
+    // Config/assistant; the day key is today in UTC). Messages: the day's chat, one doc
+    // per event; the app adds them and reads today's, never changes or deletes them.
+    // Each expires (expireAt, a Firestore TTL policy): verbose after 90 days; error
+    // keeps only failed or declined requests that long; everything else, and all of
+    // none, expires within a day.
+    match /AssistantLogs/{userId} {
+      allow read: if isSignedIn() && request.auth.token.userId == userId;
+      allow create, update: if isSignedIn() && request.auth.token.userId == userId &&
+        request.resource.data.keys().hasOnly(['chat_storage']) &&
+        request.resource.data.chat_storage in ['verbose', 'error', 'none'];
+
+      match /Dates/{date} {
+        allow read: if isSignedIn() && request.auth.token.userId == userId;
+        allow create: if isSignedIn() && request.auth.token.userId == userId &&
+          date == utcDate() &&
+          request.resource.data.keys().hasOnly(['credits']) &&
+          request.resource.data.credits is int &&
+          request.resource.data.credits >= 0 && request.resource.data.credits <= 1 &&
+          request.resource.data.credits <= assistantLimit();
+        allow update: if isSignedIn() && request.auth.token.userId == userId &&
+          date == utcDate() &&
+          request.resource.data.keys().hasOnly(['credits']) &&
+          request.resource.data.credits >= resource.data.credits &&
+          request.resource.data.credits <= resource.data.credits + 1 &&
+          request.resource.data.credits <= assistantLimit();
+
+        match /Messages/{eventId} {
+          allow read: if isSignedIn() && request.auth.token.userId == userId;
+          allow create: if isSignedIn() && request.auth.token.userId == userId &&
+            date == utcDate() &&
+            request.resource.data.keys().hasOnly(['at', 'kind', 'data', 'expireAt']) &&
+            request.resource.data.kind is string && request.resource.data.kind.size() <= 40 &&
+            request.resource.data.at is timestamp &&
+            request.resource.data.expireAt is timestamp &&
+            request.resource.data.expireAt <= request.time + duration.value(
+              chatStorage(userId) == 'verbose' ||
+              (chatStorage(userId) == 'error' &&
+                request.resource.data.kind in ['error', 'declined', 'too_many_steps']) ? 91 : 1, 'd');
+        }
+      }
     }
 
     // ─── Users ───────────────────────────────────────────────────────────────
