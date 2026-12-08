@@ -260,7 +260,7 @@ def disclosure():
 TAG_LABEL = {"reliability": "crashes and login errors", "pricing": "price and renewal complaints",
              "privacy": "always-on or off-duty location complaints", "battery": "battery drain complaints",
              "distance": "distance and GPS accuracy complaints", "support": "support complaints"}
-TF_CLAIM = {"reliability": "no crashes reported by the roughly 50 people who have used it so far",
+TF_CLAIM = {"reliability": "no crashes reported by the 100 people who use it every day",
             "privacy": "location is collected only while you are punched in",
             "pricing": "the price is published upfront and capped at $499 a year ($249 in the first year)",
             "support": "the creator gives personal support, and most teams need it only while onboarding",

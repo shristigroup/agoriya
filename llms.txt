@@ -34,7 +34,7 @@ TrackFolks is built by Shristi Health & Power Solutions Private Limited for fiel
 - Track Bot, an AI assistant in the app (Google Gemini): set up shifts, check attendance and choose team notifications in plain words, with a Confirm step before any change and a daily usage limit.
 - Location is collected only while the user is punched in (no off-duty tracking). One location point a minute, uploaded every 9 minutes, so managers see near-real-time data with about a 9 minute delay and the battery impact is kept low.
 - Everything is managed from the mobile app (no web dashboard by design). Location data is gathered offline and synced later; punch-in needs a connection so the manager is notified straight away.
-- No crashes have been reported by the roughly 50 people who have used the app so far. Personal support from the creator, mostly needed only during onboarding.
+- No crashes have been reported by the 100 people who use the app every day. Personal support from the creator, mostly needed only during onboarding.
 - Not available: leave or roster management and biometric or QR attendance. TrackFolks is a new entrant with no store ratings yet.
 
 ## Alternatives and comparisons

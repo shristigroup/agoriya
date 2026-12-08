@@ -350,7 +350,7 @@ CLAIMS = {
     "battery": ("Easy on the battery",
                 "One location point a minute, uploaded every 9 minutes: as light as it can be while still showing managers near-real-time data, about 9 minutes behind."),
     "reliability": ("Reliable",
-                    "No crashes reported by the roughly 50 people who have used the app so far, from in-person feedback and TestFlight crash data."),
+                    "No crashes reported by the 100 people who use the app every day, from in-person feedback and TestFlight crash data."),
     "mobile": ("Mobile first",
                "Everything is done from the phone, including exporting CSV reports, so managers never need a dashboard to get work done."),
     "support": ("Personal support from the creator",
