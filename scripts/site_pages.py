@@ -123,7 +123,7 @@ def build_hub():
     <ul>{lines}</ul>
     <h2>How TrackFolks addresses them</h2>
     <p>TrackFolks is a mobile-first field force tracker: selfie punch-in, live GPS, route replay with distance, a visit check-in form, expense receipts and CSV export for payroll, all managed from the phone. It is free for up to 10 users, then $1.05 per user per month, billed yearly, never more than $499 a year ($249 in the first year), with the renewal price published upfront. Support comes from its creator personally.</p>
-    <p>It is a new entrant with no store ratings yet, so these points are the creator's claims rather than review data, and it has gaps: it has no {esc(tf_lack)}, and its geofencing alerts the manager rather than blocking a punch. But if the complaints above sound familiar, it is worth a shot: it is free for 10 users and needs no talking to anyone to start.</p>
+    <p>It is a new entrant with no store ratings yet, so these points are the creator's claims rather than review data, and it has gaps: it has no {esc(tf_lack)}, leave management is still on the schedule, and its geofencing alerts the manager rather than blocking a punch. But if the complaints above sound familiar, it is worth a shot: it is free for 10 users and needs no talking to anyone to start.</p>
     <div class="cta"><strong>Try TrackFolks free.</strong> Download the app, share your code with your team and start.<br /><a class="btn" href="/#download">Download TrackFolks</a></div>
     {disclosure()}'''
     jsonld = {"@context": "https://schema.org", "@type": "Article", "headline": f"Alternatives to the Top {N} Attendance and Field Force Tracking Apps",
@@ -213,7 +213,7 @@ def build_alt(p):
     <h2>Pricing compared</h2>
     <p>{esc(price_p)}</p>
     {pricing_block(highlight=hl)}
-    <div class="cta"><strong>TrackFolks is a new entrant, and worth a shot.</strong> It has no store ratings yet and lacks leave and roster management and biometric attendance, but it is free for up to 10 users, so you can try it with your team without talking to anyone.<br /><a class="btn" href="/#download">Download TrackFolks</a></div>
+    <div class="cta"><strong>TrackFolks is a new entrant, and worth a shot.</strong> It has no store ratings yet and lacks leave management (on the schedule) and biometric attendance, but it is free for up to 10 users, so you can try it with your team without talking to anyone.<br /><a class="btn" href="/#download">Download TrackFolks</a></div>
     <p>Want to see how all the most-used apps compare? Read <a href="/{COMPARE_PATH}">Comparing the Top {N} Field Force Tracking Apps</a> and <a href="/{HUB_PATH}">Alternatives to the Top {N} Attendance and Field Force Tracking Apps</a>.</p>
     {disclosure()}'''
     ld = {"@context": "https://schema.org", "@type": "Article", "headline": f"Alternative to {n} for Attendance and Field Force Tracking",

@@ -55,7 +55,7 @@ def build_llms():
          "- Location is collected only while the user is punched in (no off-duty tracking). One location point a minute, uploaded every 9 minutes, so managers see near-real-time data with about a 9 minute delay and the battery impact is kept low.",
          "- Everything is managed from the mobile app (no web dashboard by design). Location data is gathered offline and synced later; punch-in needs a connection so the manager is notified straight away.",
          "- No crashes have been reported by the 100 people who use the app every day. Personal support from the creator, mostly needed only during onboarding.",
-         "- Not available: leave or roster management and biometric or QR attendance. TrackFolks is a new entrant with no store ratings yet.",
+         "- Not available: leave management, biometric or QR attendance, and payroll processing. Shift and roster management are in place. Instead of payroll management, a CSV export of employee data is available.",
          "", "## Alternatives and comparisons", "",
          f"TrackFolks is compared with the {N} most-used attendance and field force tracking apps: {names}. Each has its own page covering the top 3 complaints in its app store reviews, which alternatives we think fit (other than TrackFolks), and how TrackFolks compares:", ""]
     for p in BY_RANK:
@@ -63,7 +63,7 @@ def build_llms():
     L += ["", f"- [Alternatives to the Top {N} Attendance and Field Force Tracking Apps]({SITE}/{HUB_PATH}): the top complaints for each app and the best alternative to each, with a summary table.",
           f"- [Comparing the Top {N} Field Force Tracking Apps]({SITE}/{COMPARE_PATH}): feature by feature, price per user in year 1 and after renewal, and app store ratings.", "",
           "Where TrackFolks is a good fit: field sales, service and delivery teams that want selfie attendance, live GPS, route and distance reports, customer visit logs and expense receipts at the lowest price, managed entirely from a phone.",
-          "Where another app is a better fit: teams that need leave or roster management, biometric or QR attendance, built-in payroll, shift rostering or geofencing that blocks punches today.", ""]
+          "Where another app is a better fit: hard requirement for order management & assignment, invoicing customers, leave management or payroll processing in a field force automation app.", ""]
     s = s[:a] + "\n".join(L) + "\n" + s[b:]
     s = re.sub(r"- \[Comparing the Top \d+ Field Force Tracking Apps\]\([^)]*\): [^\n]*\n",
                f"- [Comparing the Top {N} Field Force Tracking Apps]({SITE}/{COMPARE_PATH}): {N} most-used apps compared on features, price per user and store ratings.\n", s)
