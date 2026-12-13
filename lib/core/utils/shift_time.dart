@@ -15,6 +15,13 @@ class ShiftTime {
     return s.endNextDay ? end.add(const Duration(days: 1)) : end;
   }
 
+  /// How long the shift lasts, or null when it has no start or no end time.
+  static Duration? duration(ShiftModel s) {
+    if (s.startMinute == null || s.endMinute == null) return null;
+    final minutes = s.endMinute! - s.startMinute! + (s.endNextDay ? 24 * 60 : 0);
+    return minutes > 0 ? Duration(minutes: minutes) : null;
+  }
+
   static DateTime _closest(Iterable<DateTime> candidates, DateTime t) =>
       candidates.reduce((a, b) =>
           a.difference(t).abs() <= b.difference(t).abs() ? a : b);
@@ -43,4 +50,31 @@ class ShiftTime {
     final early = end.difference(punchOut).inMinutes;
     return early > s.graceMinutes ? early : 0;
   }
+}
+
+/// What Punch In does after a punch-out.
+enum PunchInRoute {
+  /// Carry on the same session.
+  resume,
+
+  /// Start a new session (selfie and location check).
+  fresh,
+
+  /// No shift hours to decide with: let the user choose.
+  ask,
+}
+
+/// With a shift that has hours, a session can be resumed only until it has run
+/// for one shift length; after that the user punches in afresh. Without one,
+/// the user chooses.
+PunchInRoute punchInRoute({
+  required ShiftModel? shift,
+  required DateTime sessionStart,
+  required DateTime now,
+}) {
+  final length = shift == null ? null : ShiftTime.duration(shift);
+  if (length == null) return PunchInRoute.ask;
+  return now.difference(sessionStart) < length
+      ? PunchInRoute.resume
+      : PunchInRoute.fresh;
 }

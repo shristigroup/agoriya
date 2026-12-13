@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 /// A place for punch-in or punch-out, picked by the owner (name + address from
@@ -114,6 +115,14 @@ class ShiftModel {
         'remindAfterMinutes': remindAfterMinutes,
         'userIds': userIds,
       };
+
+  /// The copy kept on the phone (see ShiftService.myShift): the id plus the fields.
+  String toJson() => jsonEncode({'id': id, ...toMap()});
+
+  factory ShiftModel.fromJson(String json) {
+    final m = Map<String, dynamic>.from(jsonDecode(json) as Map);
+    return ShiftModel.fromMap(m['id'] as String? ?? '', m);
+  }
 
   ShiftModel copyWith({
     String? name,

@@ -40,7 +40,7 @@ class _PickPlaceScreenState extends State<PickPlaceScreen> {
         await Geolocator.requestPermission();
       }
     } catch (_) {}
-    final known = await ShiftService.lastKnown(null);
+    final known = await ShiftService.lastKnown();
     var point = known == null ? null : LatLng(known.lat, known.lng);
     if (point == null) {
       try {
