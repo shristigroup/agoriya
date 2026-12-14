@@ -44,9 +44,7 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
   _ImageState _imageState = _ImageState.idle;
   String? _punchInImageUrl;
 
-  // The Track tab shows one of the two, full size; the selfie comes first.
-  late _TrackView _view =
-      widget.tracking.punchInImage != null ? _TrackView.selfie : _TrackView.route;
+  late final bool _hasSelfie = widget.tracking.punchInImage != null;
 
   /// Set by "Show Route", cleared on leaving it, so coming back offers the
   /// replay again.
@@ -55,9 +53,10 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: _hasSelfie ? 3 : 2, vsync: this);
+    final routeTab = _hasSelfie ? 1 : 0;
     _tabController.addListener(() {
-      if (_tabController.index != 0 && _showRoute) setState(() => _showRoute = false);
+      if (_tabController.index != routeTab && _showRoute) setState(() => _showRoute = false);
     });
     _fetchVisits();
     // A selfie already viewed while the app has been running is still in
@@ -133,7 +132,11 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
               unselectedLabelColor: Colors.white60,
               labelStyle: AppTheme.sora(14, weight: FontWeight.w600),
               unselectedLabelStyle: AppTheme.sora(14),
-              tabs: const [Tab(text: 'Track'), Tab(text: 'Visits')],
+              tabs: [
+                if (_hasSelfie) const Tab(text: 'Selfie'),
+                const Tab(text: 'Route'),
+                const Tab(text: 'Visits'),
+              ],
             ),
           ),
 
@@ -141,7 +144,8 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
             child: TabBarView(
               controller: _tabController,
               children: [
-                _buildTrackTab(),
+                if (_hasSelfie) _buildSelfie(),
+                _buildRoute(),
                 _buildVisitsTab(),
               ],
             ),
@@ -234,61 +238,18 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
     }
   }
 
-  // ── Track tab ─────────────────────────────────────────────────────────────
+  // ── Route tab ─────────────────────────────────────────────────────────────
 
-  Widget _buildTrackTab() {
-    final view = _view == _TrackView.selfie
-        ? _buildSelfie()
-        : (_showRoute && _routeState == _RouteState.loaded)
-            ? TrackTab(
-                attendance: widget.tracking,
-                locations: _locations,
-                isReadOnly: true,
-                isSnapping: false,
-              )
-            : _buildRouteLoadSection();
-    if (widget.tracking.punchInImage == null) return view;
-    return Column(
-      children: [
-        Expanded(child: view),
-        _buildViewSwitch(),
-      ],
-    );
-  }
+  Widget _buildRoute() => (_showRoute && _routeState == _RouteState.loaded)
+      ? TrackTab(
+          attendance: widget.tracking,
+          locations: _locations,
+          isReadOnly: true,
+          isSnapping: false,
+        )
+      : _buildRouteLoadSection();
 
-  Widget _buildViewSwitch() {
-    return Container(
-      width: double.infinity,
-      color: AppTheme.surface,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: SafeArea(
-        top: false,
-        child: SegmentedButton<_TrackView>(
-          segments: const [
-            ButtonSegment(
-                value: _TrackView.selfie,
-                icon: Icon(Icons.image_outlined),
-                label: Text('Selfie')),
-            ButtonSegment(
-                value: _TrackView.route,
-                icon: Icon(Icons.route_rounded),
-                label: Text('Route')),
-          ],
-          selected: {_view},
-          showSelectedIcon: false,
-          style: SegmentedButton.styleFrom(
-            selectedBackgroundColor: AppTheme.primary,
-            selectedForegroundColor: Colors.white,
-            foregroundColor: AppTheme.primary,
-          ),
-          onSelectionChanged: (selected) => setState(() {
-            _view = selected.first;
-            _showRoute = false;
-          }),
-        ),
-      ),
-    );
-  }
+  // ── Selfie tab ────────────────────────────────────────────────────────────
 
   /// The punch-in photo, whole and zoomable, so the surroundings can be checked.
   Widget _buildSelfie() {
@@ -310,7 +271,8 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
             child: Image.network(
               _punchInImageUrl!,
               fit: BoxFit.contain,
-              loadingBuilder: (_, image, progress) => progress == null ? image : spinner,
+              frameBuilder: (_, image, frame, synchronous) =>
+                  synchronous || frame != null ? image : spinner,
               errorBuilder: (_, __, ___) => Center(
                 child: Text('Could not load image',
                     style: AppTheme.sora(14, color: Colors.white70)),
@@ -453,7 +415,6 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
 
 enum _RouteState { idle, loading, loaded, error }
 enum _ImageState { idle, loading, loaded, error }
-enum _TrackView { selfie, route }
 
 // ─── Read-only visit card for history ────────────────────────────────────────
 
