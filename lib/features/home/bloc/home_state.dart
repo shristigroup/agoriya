@@ -149,9 +149,7 @@ class PunchInSuccess extends HomeState {
 class PunchOutSuccess extends HomeState {
   final TrackingModel tracking;
   final Duration totalTime;
-  final bool thenLogout;
-  PunchOutSuccess(
-      {required this.tracking, required this.totalTime, this.thenLogout = false});
+  PunchOutSuccess({required this.tracking, required this.totalTime});
 }
 
 class VisitCreated extends HomeState {

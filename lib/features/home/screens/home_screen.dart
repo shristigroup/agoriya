@@ -529,7 +529,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _handlePunchOut() async {
+  /// True once punched out. [fromLogout] skips the confirmation (logout has
+  /// asked already) and the reload of a screen that is about to go.
+  Future<bool> _handlePunchOut({bool fromLogout = false}) async {
     final state = context.read<HomeBloc>().state;
     if (state is HomeLoaded && state.isSnapping) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -538,9 +540,9 @@ class _HomeScreenState extends State<HomeScreen>
           duration: Duration(seconds: 3),
         ),
       );
-      return;
+      return false;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = fromLogout || await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Punch Out?'),
@@ -556,21 +558,23 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ],
       ),
-    );
-    if (confirmed == true && mounted) {
+    ) == true;
+    if (confirmed && mounted) {
       final shiftCheck = await _punchCheckWithShiftBoundaryAndLocation(
           state is HomeLoaded ? state : null,
           isPunchIn: false);
-      if (!shiftCheck.proceed || !mounted) return;
+      if (!shiftCheck.proceed || !mounted) return false;
       context.read<HomeBloc>().add(PunchOutEvent(anomaly: shiftCheck.anomaly));
-      _openPunchOutScreen();
+      return _openPunchOutScreen(reload: !fromLogout);
     }
+    return false;
   }
 
   // Sync progress, then the day summary; it closes itself on a failed punch-out.
-  void _openPunchOutScreen({bool reload = true}) {
+  // True if the punch-out went through.
+  Future<bool> _openPunchOutScreen({required bool reload}) {
     final bloc = context.read<HomeBloc>();
-    Navigator.of(context)
+    return Navigator.of(context)
         .push<bool>(
       PageRouteBuilder(
         pageBuilder: (_, __, ___) => BlocProvider.value(
@@ -586,6 +590,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (done == true && reload && mounted) {
         bloc.add(HomeInitEvent(_targetUserId));
       }
+      return done == true;
     });
   }
 
@@ -724,12 +729,8 @@ class _HomeScreenState extends State<HomeScreen>
       );
       if (ok != true || !mounted) return;
 
-      // The same punch-out as the button (online check, full location sync
-      // with its progress screen, then the server write). Signing out follows
-      // once it succeeds; if it fails the user stays signed in to retry.
-      context.read<HomeBloc>().add(PunchOutEvent(thenLogout: true));
-      _openPunchOutScreen(reload: false);
-      return;
+      // The same punch-out as the button; sign out only once it has succeeded.
+      if (!await _handlePunchOut(fromLogout: true)) return;
     }
     if (mounted) context.read<AuthBloc>().add(LogoutEvent());
   }
@@ -981,10 +982,6 @@ class _HomeScreenState extends State<HomeScreen>
         }
         if (state is PunchInSuccess) {
           context.read<HomeBloc>().add(HomeInitEvent(_targetUserId));
-        } else if (state is PunchOutSuccess) {
-          if (state.thenLogout) {
-            context.read<AuthBloc>().add(LogoutEvent());
-          }
         } else if (state is HomeError) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(

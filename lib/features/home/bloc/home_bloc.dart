@@ -200,7 +200,6 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       emit(PunchOutSuccess(
         tracking: updatedTracking,
         totalTime: updatedTracking.attendanceDuration,
-        thenLogout: event.thenLogout,
       ));
     } catch (e) {
       print('[HomeBloc] punchOut error: $e');
