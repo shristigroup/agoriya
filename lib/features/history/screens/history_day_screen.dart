@@ -40,15 +40,35 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
   List<LocationPoint> _locations = [];
   _RouteState _routeState = _RouteState.idle;
 
-  // Punch-in image (fetched on demand)
+  // Punch-in selfie (fetched on demand)
   _ImageState _imageState = _ImageState.idle;
   String? _punchInImageUrl;
+
+  // The Track tab shows one of the two, full size; the selfie comes first.
+  late _TrackView _view =
+      widget.tracking.punchInImage != null ? _TrackView.selfie : _TrackView.route;
+
+  /// Set by "Show Route", cleared on leaving it, so coming back offers the
+  /// replay again.
+  bool _showRoute = false;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() {
+      if (_tabController.index != 0 && _showRoute) setState(() => _showRoute = false);
+    });
     _fetchVisits();
+    // A selfie already viewed while the app has been running is still in
+    // Flutter's in-memory image cache: show it without asking again.
+    final url = widget.tracking.punchInImage;
+    if (url != null &&
+        url.startsWith('http') &&
+        PaintingBinding.instance.imageCache.containsKey(NetworkImage(url))) {
+      _punchInImageUrl = url;
+      _imageState = _ImageState.loaded;
+    }
   }
 
   @override
@@ -68,6 +88,8 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
   }
 
   Future<void> _fetchRoute() async {
+    setState(() => _showRoute = true);
+    if (_routeState == _RouteState.loaded) return; // already read: just replay
     setState(() => _routeState = _RouteState.loading);
     try {
       final points = await DataManager.getLocationsForTracking(
@@ -215,91 +237,122 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
   // ── Track tab ─────────────────────────────────────────────────────────────
 
   Widget _buildTrackTab() {
-    final hasPunchInImage = widget.tracking.punchInImage != null;
-    Widget mapSection;
-    if (_routeState == _RouteState.loaded) {
-      mapSection = TrackTab(
-        attendance: widget.tracking,
-        locations: _locations,
-        isReadOnly: true,
-        isSnapping: false,
-      );
-    } else {
-      mapSection = _buildRouteLoadSection();
-    }
-    if (!hasPunchInImage) return mapSection;
+    final view = _view == _TrackView.selfie
+        ? _buildSelfie()
+        : (_showRoute && _routeState == _RouteState.loaded)
+            ? TrackTab(
+                attendance: widget.tracking,
+                locations: _locations,
+                isReadOnly: true,
+                isSnapping: false,
+              )
+            : _buildRouteLoadSection();
+    if (widget.tracking.punchInImage == null) return view;
     return Column(
       children: [
-        _buildPunchInImageSection(),
-        Expanded(child: mapSection),
+        Expanded(child: view),
+        _buildViewSwitch(),
       ],
     );
   }
 
-  Widget _buildPunchInImageSection() {
+  Widget _buildViewSwitch() {
     return Container(
       width: double.infinity,
       color: AppTheme.surface,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: _imageState == _ImageState.idle ? _fetchPunchInImage : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: _buildPunchInImageContent(),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: SafeArea(
+        top: false,
+        child: SegmentedButton<_TrackView>(
+          segments: const [
+            ButtonSegment(
+                value: _TrackView.selfie,
+                icon: Icon(Icons.image_outlined),
+                label: Text('Selfie')),
+            ButtonSegment(
+                value: _TrackView.route,
+                icon: Icon(Icons.route_rounded),
+                label: Text('Route')),
+          ],
+          selected: {_view},
+          showSelectedIcon: false,
+          style: SegmentedButton.styleFrom(
+            selectedBackgroundColor: AppTheme.primary,
+            selectedForegroundColor: Colors.white,
+            foregroundColor: AppTheme.primary,
           ),
+          onSelectionChanged: (selected) => setState(() {
+            _view = selected.first;
+            _showRoute = false;
+          }),
         ),
       ),
     );
   }
 
-  Widget _buildPunchInImageContent() {
+  /// The punch-in photo, whole and zoomable, so the surroundings can be checked.
+  Widget _buildSelfie() {
+    const spinner = Center(child: CircularProgressIndicator(color: Colors.white));
+    final Widget child;
     switch (_imageState) {
       case _ImageState.idle:
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.image_outlined, size: 20, color: AppTheme.primary),
-            const SizedBox(width: 8),
-            Text('Load punch in image',
-                style: AppTheme.sora(13, color: AppTheme.primary,
-                    weight: FontWeight.w600)),
-          ],
-        );
+        child = Center(
+            child: _bigButton(Icons.image_outlined, 'Show Selfie', _fetchPunchInImage));
       case _ImageState.loading:
-        return const SizedBox(
-          height: 20,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(width: 20, height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primary)),
-              SizedBox(width: 12),
-              Text('Loading...'),
-            ],
-          ),
-        );
+        child = spinner;
       case _ImageState.error:
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline, size: 20, color: Colors.red),
-            const SizedBox(width: 8),
-            Text('Could not load image',
-                style: AppTheme.sora(13, color: Colors.red)),
-          ],
-        );
+        child = Center(
+            child: _bigButton(Icons.refresh, 'Retry Selfie', _fetchPunchInImage));
       case _ImageState.loaded:
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Image.network(
-            _punchInImageUrl!,
-            width: double.infinity,
-            height: 200,
-            fit: BoxFit.cover,
+        child = InteractiveViewer(
+          maxScale: 5,
+          child: SizedBox.expand(
+            child: Image.network(
+              _punchInImageUrl!,
+              fit: BoxFit.contain,
+              loadingBuilder: (_, image, progress) => progress == null ? image : spinner,
+              errorBuilder: (_, __, ___) => Center(
+                child: Text('Could not load image',
+                    style: AppTheme.sora(14, color: Colors.white70)),
+              ),
+            ),
           ),
         );
     }
+    return ColoredBox(color: Colors.black, child: child);
+  }
+
+  Widget _bigButton(IconData icon, String label, VoidCallback onTap) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 12),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: AppTheme.primary, size: 24),
+                const SizedBox(width: 12),
+                Text(label,
+                    style: AppTheme.sora(15,
+                        weight: FontWeight.w600, color: AppTheme.primary)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildRouteLoadSection() {
@@ -349,42 +402,7 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
                   label: const Text('Retry'),
                 ),
               ] else ...[
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.2),
-                        blurRadius: 12,
-                      ),
-                    ],
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      onTap: _fetchRoute,
-                      borderRadius: BorderRadius.circular(14),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 24, vertical: 16),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.route_rounded,
-                                color: AppTheme.primary, size: 24),
-                            const SizedBox(width: 12),
-                            Text('Show Route',
-                                style: AppTheme.sora(15,
-                                    weight: FontWeight.w600,
-                                    color: AppTheme.primary)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                _bigButton(Icons.route_rounded, 'Show Route', _fetchRoute),
                 const SizedBox(height: 10),
                 Text(
                   'Tap to load the GPS route for this session',
@@ -435,6 +453,7 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
 
 enum _RouteState { idle, loading, loaded, error }
 enum _ImageState { idle, loading, loaded, error }
+enum _TrackView { selfie, route }
 
 // ─── Read-only visit card for history ────────────────────────────────────────
 
