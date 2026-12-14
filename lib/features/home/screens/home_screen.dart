@@ -1,4 +1,5 @@
-import 'dart:io';
+import 'dart:io' show File;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:firebase_messaging/firebase_messaging.dart'
@@ -29,7 +30,7 @@ import '../../history/screens/history_screen.dart';
 import '../../../services/app_version_service.dart';
 import '../../../services/auto_punch_out_report.dart';
 import '../../../services/oem_settings_service.dart';
-import '../../../services/device_info_service.dart';
+import '../../../services/punch_services.dart';
 import '../../../services/notification_service.dart';
 import '../../../core/utils/shift_check.dart';
 import '../../../core/utils/shift_time.dart';
@@ -41,11 +42,13 @@ class HomeScreen extends StatefulWidget {
   /// When set, this is a manager viewing a report's home screen
   final String? viewingUserId;
   final String? viewingUserName;
+  final PunchServices services;
 
   const HomeScreen({
     super.key,
     this.viewingUserId,
     this.viewingUserName,
+    this.services = const PunchServices(),
   });
 
   @override
@@ -61,6 +64,10 @@ class _HomeScreenState extends State<HomeScreen>
 
   /// Bumped on app resume; the map tab's key, so it re-renders (and redraws).
   int _resumeCount = 0;
+
+  // Not _isAndroid / isIOS: tests can set this one.
+  bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
+  bool get _isIOS => defaultTargetPlatform == TargetPlatform.iOS;
 
   bool get _isReadOnly => widget.viewingUserId != null;
   String get _targetUserId {
@@ -123,7 +130,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _showNotificationPrompt() {
     showDialog(
       context: context,
-      barrierDismissible: !Platform.isIOS,
+      barrierDismissible: !_isIOS,
       builder: (_) => AlertDialog(
         title: const Text('Enable Notifications'),
         content: const Text(
@@ -131,7 +138,7 @@ class _HomeScreenState extends State<HomeScreen>
         ),
         actions: [
           // iOS: no "Later" — the user always proceeds to the system prompt.
-          if (!Platform.isIOS)
+          if (!_isIOS)
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Later'),
@@ -141,7 +148,7 @@ class _HomeScreenState extends State<HomeScreen>
               Navigator.pop(context);
               await NotificationService.requestPermission();
             },
-            child: Text(Platform.isIOS ? 'Continue' : 'Enable'),
+            child: Text(_isIOS ? 'Continue' : 'Enable'),
           ),
         ],
       ),
@@ -207,14 +214,14 @@ class _HomeScreenState extends State<HomeScreen>
             // Apple 5.1.1(iv): on iOS the user must always proceed to the
             // system permission request, so no "Not now" and a "Continue"
             // button. Android keeps the Play-style opt-in/decline.
-            if (!Platform.isIOS)
+            if (!_isIOS)
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Not now'),
               ),
             ElevatedButton(
               onPressed: () => Navigator.pop(context, true),
-              child: Text(Platform.isIOS ? 'Continue' : 'Agree'),
+              child: Text(_isIOS ? 'Continue' : 'Agree'),
             ),
           ],
         ),
@@ -261,7 +268,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     // Same disclosure again, immediately before the background request.
     final proceed = await _showLocationDisclosure(
-        extra: Platform.isIOS
+        extra: _isIOS
             ? '\n\nOn the next screen, choose "Change to Always Allow".'
             : '\n\nOn the next screen, choose "Allow all the time".');
     if (!proceed) return false;
@@ -319,7 +326,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// location-tracking foreground service outright. Mandatory, same as
   /// location/notification — see HomeBloc._missingRequiredPermissions, which
   /// re-checks this on every _onInit/_onAppResumed. Android-only; callers
-  /// must gate with Platform.isAndroid, since permission_handler treats
+  /// must gate with _isAndroid, since permission_handler treats
   /// this permission as a no-op on iOS.
   Future<bool> _ensureBatteryOptimizationExemption() => _ensureSimplePermission(
         permission: Permission.ignoreBatteryOptimizations,
@@ -365,7 +372,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (await canPrompt(Permission.notification))
         '• Notifications: TrackFolks notifies you if you are punched out '
             'automatically because of app inactivity.',
-      if (Platform.isAndroid &&
+      if (_isAndroid &&
           await canPrompt(Permission.ignoreBatteryOptimizations))
         '• Battery: allow TrackFolks to keep running in the background so '
             'tracking is not interrupted.',
@@ -376,12 +383,12 @@ class _HomeScreenState extends State<HomeScreen>
       // iOS: not dismissible and no "Not now" (Apple 5.1.1(iv)).
       final proceed = await showDialog<bool>(
         context: context,
-        barrierDismissible: !Platform.isIOS,
+        barrierDismissible: !_isIOS,
         builder: (_) => AlertDialog(
           title: const Text('Permissions needed to punch in'),
           content: Text(reasons.join('\n\n')),
           actions: [
-            if (!Platform.isIOS)
+            if (!_isIOS)
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Not now'),
@@ -398,7 +405,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (!await _ensureCameraPermission()) return false;
     if (!await _ensureNotificationPermission()) return false;
-    if (Platform.isAndroid && !await _ensureBatteryOptimizationExemption()) {
+    if (_isAndroid && !await _ensureBatteryOptimizationExemption()) {
       return false;
     }
     return true;
@@ -413,11 +420,11 @@ class _HomeScreenState extends State<HomeScreen>
     final user = LocalStorageService.getUser();
     if (user == null) return;
 
-    if (Platform.isAndroid) {
+    if (_isAndroid) {
       DateTime? lastAutoClosedAt;
       _showLoadingDialog('Checking your last session...');
       try {
-        final latest = await FirestoreRepository().getLatestTracking(user.id);
+        final latest = await widget.services.latestSession(user.id);
         if (latest != null && latest.wasAutoClosed) {
           lastAutoClosedAt = latest.stopTime;
         }
@@ -428,7 +435,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (brand != null && mounted) {
         await OemSettingsService.showGuide(context, user.id, brand);
       }
-    } else if (Platform.isIOS) {
+    } else if (_isIOS) {
       const key = 'ios_force_close_note_seen';
       if (LocalStorageService.getSetting<bool>(key) != true && mounted) {
         await showDialog<void>(
@@ -474,7 +481,7 @@ class _HomeScreenState extends State<HomeScreen>
     // Refresh the user's device/permission snapshot as they start a session.
     final currentUser = LocalStorageService.getUser();
     if (currentUser != null) {
-      DeviceInfoService.report(currentUser.id, force: true);
+      widget.services.reportDevice(currentUser.id);
     }
 
     // Also needed to resume: permissions may have been turned off since.
@@ -624,7 +631,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// The user's shift: from the server, else the copy on the phone, else none.
   Future<ShiftModel?> _fetchShift() async {
     _showLoadingDialog('Checking your shift...');
-    final shift = await ShiftService.myShift();
+    final shift = await widget.services.myShift();
     if (mounted) _dismissLoadingDialog();
     return shift;
   }
@@ -808,7 +815,7 @@ class _HomeScreenState extends State<HomeScreen>
       BuildContext context, HomeBloc bloc, DateTime at,
       DateTime? sessionStart) async {
     // The session can be resumed unless the shift's hours say it has run long enough.
-    final shift = await ShiftService.myShift();
+    final shift = await widget.services.myShift();
     final canResume = sessionStart == null ||
         punchInRoute(shift: shift, sessionStart: sessionStart, now: DateTime.now()) !=
             PunchInRoute.fresh;

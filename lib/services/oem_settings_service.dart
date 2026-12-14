@@ -1,5 +1,5 @@
-import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/local/local_storage_service.dart';
@@ -92,7 +92,7 @@ class OemSettingsService {
   /// The brand profile for this phone, or null (stock Android, iOS, unknown
   /// brand) — in which case no guide is needed.
   static Future<OemBrand?> detectBrand() async {
-    if (!Platform.isAndroid) return null;
+    if (defaultTargetPlatform != TargetPlatform.android) return null;
     try {
       final m = await _channel.invokeMethod<String>('manufacturer');
       return m == null ? null : _brandFor(m);
