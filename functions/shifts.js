@@ -138,12 +138,19 @@ function formatDistance(m) {
   return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
 }
 
+// "45 min" up to an hour, then "1h 5m" (or "2h"). Same as anomaly_text.dart.
+function minutesText(minutes) {
+  if (minutes <= 60) return `${minutes} min`;
+  const m = minutes % 60;
+  return `${Math.floor(minutes / 60)}h${m ? ` ${m}m` : ""}`;
+}
+
 // One line for the manager: "12 min late, 350 m from HQ". Empty if none.
 function anomalyText(a) {
   if (!a) return "";
   const parts = [];
-  if (a.lateMinutes > 0) parts.push(`${a.lateMinutes} min late`);
-  if (a.earlyMinutes > 0) parts.push(`${a.earlyMinutes} min early`);
+  if (a.lateMinutes > 0) parts.push(`${minutesText(a.lateMinutes)} late`);
+  if (a.earlyMinutes > 0) parts.push(`${minutesText(a.earlyMinutes)} early`);
   if (a.distanceM > 0) {
     parts.push(`${formatDistance(a.distanceM)} from ${a.locationName || "the location"}`);
   }
