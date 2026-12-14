@@ -1,4 +1,5 @@
-import 'dart:io';
+import 'dart:io' show File;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:firebase_messaging/firebase_messaging.dart'
@@ -9,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/app_utils.dart';
 import '../../../data/local/local_storage_service.dart';
 import '../../../data/data_manager.dart';
+import '../../../data/models/shift_model.dart';
 import '../../../data/models/tracking_model.dart';
 import '../../../data/models/visit_model.dart';
 import '../../../data/repositories/firestore_repository.dart';
@@ -28,9 +30,10 @@ import '../../history/screens/history_screen.dart';
 import '../../../services/app_version_service.dart';
 import '../../../services/auto_punch_out_report.dart';
 import '../../../services/oem_settings_service.dart';
-import '../../../services/device_info_service.dart';
+import '../../../services/punch_services.dart';
 import '../../../services/notification_service.dart';
 import '../../../core/utils/shift_check.dart';
+import '../../../core/utils/shift_time.dart';
 import '../../../services/device_timezone.dart';
 import '../../../services/shift_service.dart';
 import '../widgets/geofence_dialog.dart';
@@ -39,11 +42,13 @@ class HomeScreen extends StatefulWidget {
   /// When set, this is a manager viewing a report's home screen
   final String? viewingUserId;
   final String? viewingUserName;
+  final PunchServices services;
 
   const HomeScreen({
     super.key,
     this.viewingUserId,
     this.viewingUserName,
+    this.services = const PunchServices(),
   });
 
   @override
@@ -55,9 +60,14 @@ class _HomeScreenState extends State<HomeScreen>
   late TabController _tabController;
   int _currentTab = 0;
   bool _loadingDialogOpen = false;
+  int _loadingDialogId = 0;
 
   /// Bumped on app resume; the map tab's key, so it re-renders (and redraws).
   int _resumeCount = 0;
+
+  // Not _isAndroid / isIOS: tests can set this one.
+  bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
+  bool get _isIOS => defaultTargetPlatform == TargetPlatform.iOS;
 
   bool get _isReadOnly => widget.viewingUserId != null;
   String get _targetUserId {
@@ -89,7 +99,7 @@ class _HomeScreenState extends State<HomeScreen>
     ShiftActionBus.pending.value = null;
     final punchedIn = s.tracking != null && s.tracking!.isPunchedIn;
     if (action == 'in' && !punchedIn) {
-      _handlePunchIn(s);
+      _punchIn();
     } else if (action == 'out' && punchedIn) {
       _handlePunchOut();
     }
@@ -120,7 +130,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _showNotificationPrompt() {
     showDialog(
       context: context,
-      barrierDismissible: !Platform.isIOS,
+      barrierDismissible: !_isIOS,
       builder: (_) => AlertDialog(
         title: const Text('Enable Notifications'),
         content: const Text(
@@ -128,7 +138,7 @@ class _HomeScreenState extends State<HomeScreen>
         ),
         actions: [
           // iOS: no "Later" — the user always proceeds to the system prompt.
-          if (!Platform.isIOS)
+          if (!_isIOS)
             TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Later'),
@@ -138,7 +148,7 @@ class _HomeScreenState extends State<HomeScreen>
               Navigator.pop(context);
               await NotificationService.requestPermission();
             },
-            child: Text(Platform.isIOS ? 'Continue' : 'Enable'),
+            child: Text(_isIOS ? 'Continue' : 'Enable'),
           ),
         ],
       ),
@@ -204,14 +214,14 @@ class _HomeScreenState extends State<HomeScreen>
             // Apple 5.1.1(iv): on iOS the user must always proceed to the
             // system permission request, so no "Not now" and a "Continue"
             // button. Android keeps the Play-style opt-in/decline.
-            if (!Platform.isIOS)
+            if (!_isIOS)
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Not now'),
               ),
             ElevatedButton(
               onPressed: () => Navigator.pop(context, true),
-              child: Text(Platform.isIOS ? 'Continue' : 'Agree'),
+              child: Text(_isIOS ? 'Continue' : 'Agree'),
             ),
           ],
         ),
@@ -258,7 +268,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     // Same disclosure again, immediately before the background request.
     final proceed = await _showLocationDisclosure(
-        extra: Platform.isIOS
+        extra: _isIOS
             ? '\n\nOn the next screen, choose "Change to Always Allow".'
             : '\n\nOn the next screen, choose "Allow all the time".');
     if (!proceed) return false;
@@ -316,7 +326,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// location-tracking foreground service outright. Mandatory, same as
   /// location/notification — see HomeBloc._missingRequiredPermissions, which
   /// re-checks this on every _onInit/_onAppResumed. Android-only; callers
-  /// must gate with Platform.isAndroid, since permission_handler treats
+  /// must gate with _isAndroid, since permission_handler treats
   /// this permission as a no-op on iOS.
   Future<bool> _ensureBatteryOptimizationExemption() => _ensureSimplePermission(
         permission: Permission.ignoreBatteryOptimizations,
@@ -362,7 +372,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (await canPrompt(Permission.notification))
         '• Notifications: TrackFolks notifies you if you are punched out '
             'automatically because of app inactivity.',
-      if (Platform.isAndroid &&
+      if (_isAndroid &&
           await canPrompt(Permission.ignoreBatteryOptimizations))
         '• Battery: allow TrackFolks to keep running in the background so '
             'tracking is not interrupted.',
@@ -373,12 +383,12 @@ class _HomeScreenState extends State<HomeScreen>
       // iOS: not dismissible and no "Not now" (Apple 5.1.1(iv)).
       final proceed = await showDialog<bool>(
         context: context,
-        barrierDismissible: !Platform.isIOS,
+        barrierDismissible: !_isIOS,
         builder: (_) => AlertDialog(
           title: const Text('Permissions needed to punch in'),
           content: Text(reasons.join('\n\n')),
           actions: [
-            if (!Platform.isIOS)
+            if (!_isIOS)
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Not now'),
@@ -395,13 +405,13 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (!await _ensureCameraPermission()) return false;
     if (!await _ensureNotificationPermission()) return false;
-    if (Platform.isAndroid && !await _ensureBatteryOptimizationExemption()) {
+    if (_isAndroid && !await _ensureBatteryOptimizationExemption()) {
       return false;
     }
     return true;
   }
 
-  /// Advisory steps shown just before the selfie. Never blocks punch-in.
+  /// Advisory steps shown before punching in or resuming. Never blocks either.
   ///  - Android phone brands that kill background apps: a guide to the
   ///    vendor's autostart/battery screens — first time, and again whenever
   ///    the latest session was auto-closed after the user last confirmed.
@@ -410,20 +420,22 @@ class _HomeScreenState extends State<HomeScreen>
     final user = LocalStorageService.getUser();
     if (user == null) return;
 
-    if (Platform.isAndroid) {
+    if (_isAndroid) {
       DateTime? lastAutoClosedAt;
+      _showLoadingDialog('Checking your last session...');
       try {
-        final latest = await FirestoreRepository().getLatestTracking(user.id);
+        final latest = await widget.services.latestSession(user.id);
         if (latest != null && latest.wasAutoClosed) {
           lastAutoClosedAt = latest.stopTime;
         }
       } catch (_) {}
       final brand = await OemSettingsService.brandIfGuideNeeded(
           lastAutoClosedAt: lastAutoClosedAt);
+      if (mounted) _dismissLoadingDialog();
       if (brand != null && mounted) {
         await OemSettingsService.showGuide(context, user.id, brand);
       }
-    } else if (Platform.isIOS) {
+    } else if (_isIOS) {
       const key = 'ios_force_close_note_seen';
       if (LocalStorageService.getSetting<bool>(key) != true && mounted) {
         await showDialog<void>(
@@ -459,25 +471,48 @@ class _HomeScreenState extends State<HomeScreen>
     return false;
   }
 
-  Future<void> _resumeSession(HomeBloc bloc) async {
-    if (await _passesVersionGate()) bloc.add(ResumeSessionEvent());
-  }
-
-  Future<void> _handlePunchIn(HomeLoaded state) async {
+  /// The one way to punch in: the button, a shift reminder and the "punched
+  /// out automatically" dialog all come here. It decides whether this resumes
+  /// today's session or starts a new one. [wantsResume] is set when the user
+  /// has already tapped "Resume session", so they are not asked again.
+  Future<void> _punchIn({bool wantsResume = false}) async {
     // Before any permission prompt or selfie, so an outdated app fails fast.
     if (!await _passesVersionGate()) return;
     // Refresh the user's device/permission snapshot as they start a session.
     final currentUser = LocalStorageService.getUser();
     if (currentUser != null) {
-      DeviceInfoService.report(currentUser.id, force: true);
+      widget.services.reportDevice(currentUser.id);
     }
 
+    // Also needed to resume: permissions may have been turned off since.
     if (!await _ensureLocationPermission()) return;
     if (!await _ensurePunchInPermissions()) return;
     await _maybeShowPunchInGuides();
     if (!mounted) return;
 
-    final shiftCheck = await _punchCheckWithShiftBoundaryAndLocation(state, isPunchIn: true);
+    final shift = await _fetchShift();
+    if (!mounted) return;
+
+    final bloc = context.read<HomeBloc>();
+    final state = bloc.state;
+    if (state is! HomeLoaded || state.isPunchedIn) return;
+
+    // A session punched out today may be resumed instead of starting a new one.
+    final session = state.tracking;
+    if (session != null && session.isPunchedOut) {
+      PunchInRoute? route = punchInRoute(
+          shift: shift, sessionStart: session.startTime, now: DateTime.now());
+      if (route == PunchInRoute.ask) {
+        route = wantsResume ? PunchInRoute.resume : await _showPunchInOptions(state);
+      }
+      if (route == null || !mounted) return;
+      if (route == PunchInRoute.resume) {
+        bloc.add(ResumeSessionEvent());
+        return;
+      }
+    }
+
+    final shiftCheck = await _punchCheckWithShiftBoundaryAndLocation(shift, isPunchIn: true);
     if (!shiftCheck.proceed || !mounted) return;
 
     final file = await Navigator.of(context).push<File>(
@@ -528,7 +563,9 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _handlePunchOut() async {
+  /// True once punched out. [fromLogout] skips the confirmation (logout has
+  /// asked already) and the reload of a screen that is about to go.
+  Future<bool> _handlePunchOut({bool fromLogout = false}) async {
     final state = context.read<HomeBloc>().state;
     if (state is HomeLoaded && state.isSnapping) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -537,9 +574,9 @@ class _HomeScreenState extends State<HomeScreen>
           duration: Duration(seconds: 3),
         ),
       );
-      return;
+      return false;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = fromLogout || await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Punch Out?'),
@@ -555,21 +592,23 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ],
       ),
-    );
-    if (confirmed == true && mounted) {
-      final shiftCheck = await _punchCheckWithShiftBoundaryAndLocation(
-          state is HomeLoaded ? state : null,
-          isPunchIn: false);
-      if (!shiftCheck.proceed || !mounted) return;
+    ) == true;
+    if (confirmed && mounted) {
+      final shift = await _fetchShift();
+      final shiftCheck =
+          await _punchCheckWithShiftBoundaryAndLocation(shift, isPunchIn: false);
+      if (!shiftCheck.proceed || !mounted) return false;
       context.read<HomeBloc>().add(PunchOutEvent(anomaly: shiftCheck.anomaly));
-      _openPunchOutScreen();
+      return _openPunchOutScreen(reload: !fromLogout);
     }
+    return false;
   }
 
   // Sync progress, then the day summary; it closes itself on a failed punch-out.
-  void _openPunchOutScreen({bool reload = true}) {
+  // True if the punch-out went through.
+  Future<bool> _openPunchOutScreen({required bool reload}) {
     final bloc = context.read<HomeBloc>();
-    Navigator.of(context)
+    return Navigator.of(context)
         .push<bool>(
       PageRouteBuilder(
         pageBuilder: (_, __, ___) => BlocProvider.value(
@@ -585,18 +624,32 @@ class _HomeScreenState extends State<HomeScreen>
       if (done == true && reload && mounted) {
         bloc.add(HomeInitEvent(_targetUserId));
       }
+      return done == true;
     });
   }
 
+  /// The user's shift: from the server, else the copy on the phone, else none.
+  Future<ShiftModel?> _fetchShift() async {
+    _showLoadingDialog('Checking your shift...');
+    final shift = await widget.services.myShift();
+    if (mounted) _dismissLoadingDialog();
+    return shift;
+  }
+
   /// Compares this punch-in / punch-out with the user's shift (if they have
-  /// one): late or early, and far from the shift's place. If they are far, asks
-  /// first. `proceed` false means they chose not to carry on.
+  /// one): late or early, and far from the shift's place. If the shift has a
+  /// place, the user's actual position is required (no position, no punch). If
+  /// they are far, asks first. `proceed` false means they chose not to carry on.
   Future<({bool proceed, Map<String, dynamic>? anomaly})> _punchCheckWithShiftBoundaryAndLocation(
-      HomeLoaded? loaded,
+      ShiftModel? shift,
       {required bool isPunchIn}) async {
-    final shift = await ShiftService.myShift();
     if (shift == null) return (proceed: true, anomaly: null);
-    final position = await ShiftService.lastKnown(loaded);
+    final place = placeFor(shift, isPunchIn);
+    KnownPosition? position;
+    if (place != null) {
+      position = await _requirePosition(place.name);
+      if (position == null) return (proceed: false, anomaly: null);
+    }
     final check = evaluateShift(
         shift: shift,
         isPunchIn: isPunchIn,
@@ -618,9 +671,38 @@ class _HomeScreenState extends State<HomeScreen>
     return (proceed: true, anomaly: check.anomaly(warnedAndContinued: warned));
   }
 
+  /// The phone's current position, asking again until it has one. Null if the
+  /// user gives up.
+  Future<KnownPosition?> _requirePosition(String placeName) async {
+    Future<PositionResult> fetch() async {
+      _showLoadingDialog('Checking your location...');
+      final result = await ShiftService.currentPosition();
+      if (mounted) _dismissLoadingDialog();
+      return result;
+    }
+
+    var result = await fetch();
+    while (mounted && result.position == null) {
+      final choice = await showLocationUnavailableDialog(context,
+          reason: result.failure!, placeName: placeName);
+      switch (choice) {
+        case LocationChoice.tryAgain:
+          result = await fetch();
+        case LocationChoice.openMaps:
+          await openGoogleMaps();
+        case LocationChoice.openSettings:
+          await openLocationSettings();
+        case null:
+          return null;
+      }
+    }
+    return result.position;
+  }
+
   void _showLoadingDialog(String message) {
     if (_loadingDialogOpen) return;
     _loadingDialogOpen = true;
+    final id = ++_loadingDialogId;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -633,11 +715,14 @@ class _HomeScreenState extends State<HomeScreen>
           ],
         ),
       ),
-    ).whenComplete(() => _loadingDialogOpen = false);
+    ).whenComplete(() {
+      if (id == _loadingDialogId) _loadingDialogOpen = false;
+    });
   }
 
   void _dismissLoadingDialog() {
     if (_loadingDialogOpen && mounted) {
+      _loadingDialogOpen = false;
       Navigator.of(context, rootNavigator: true).pop();
     }
   }
@@ -667,12 +752,8 @@ class _HomeScreenState extends State<HomeScreen>
       );
       if (ok != true || !mounted) return;
 
-      // The same punch-out as the button (online check, full location sync
-      // with its progress screen, then the server write). Signing out follows
-      // once it succeeds; if it fails the user stays signed in to retry.
-      context.read<HomeBloc>().add(PunchOutEvent(thenLogout: true));
-      _openPunchOutScreen(reload: false);
-      return;
+      // The same punch-out as the button; sign out only once it has succeeded.
+      if (!await _handlePunchOut(fromLogout: true)) return;
     }
     if (mounted) context.read<AuthBloc>().add(LogoutEvent());
   }
@@ -730,8 +811,15 @@ class _HomeScreenState extends State<HomeScreen>
 
   /// Shown once when the server closed this session because the phone stopped
   /// sending location (see HomeBloc._reconcileAutoPunchOut).
-  void _showAutoPunchOutDialog(
-      BuildContext context, HomeBloc bloc, DateTime at) {
+  Future<void> _showAutoPunchOutDialog(
+      BuildContext context, HomeBloc bloc, DateTime at,
+      DateTime? sessionStart) async {
+    // The session can be resumed unless the shift's hours say it has run long enough.
+    final shift = await widget.services.myShift();
+    final canResume = sessionStart == null ||
+        punchInRoute(shift: shift, sessionStart: sessionStart, now: DateTime.now()) !=
+            PunchInRoute.fresh;
+    if (!context.mounted) return;
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -740,7 +828,8 @@ class _HomeScreenState extends State<HomeScreen>
           'You were punched out at ${AppUtils.formatTime(at)} because your '
           "phone stopped sending location updates.\n\n"
           'To avoid this, keep TrackFolks allowed to run in the background '
-          '(battery set to "Unrestricted"). You can resume your session now.',
+          '(battery set to "Unrestricted").'
+          '${canResume ? ' You can resume your session now.' : ''}',
         ),
         actions: [
           TextButton(
@@ -754,13 +843,14 @@ class _HomeScreenState extends State<HomeScreen>
                 AutoPunchOutReport.open(dialogContext, autoPunchedOutAt: at),
             child: const Text('Report problem'),
           ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(dialogContext);
-              _resumeSession(bloc);
-            },
-            child: const Text('Resume session'),
-          ),
+          if (canResume)
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _punchIn(wantsResume: true);
+              },
+              child: const Text('Resume session'),
+            ),
         ],
       ),
     );
@@ -769,11 +859,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// Bottom sheet shown when the user taps "Punch In" after already being
   /// punched out today. Offers "Resume Session" (undo punch-out) or
   /// "Fresh Punch In" (start a brand-new session, overwriting today's data).
-  Future<void> _showPunchInOptions(
-      BuildContext context, HomeLoaded state) async {
+  /// Asks "resume or start afresh?"; null if dismissed.
+  Future<PunchInRoute?> _showPunchInOptions(HomeLoaded state) {
     final punchOutTime = state.tracking?.stopTime;
 
-    await showModalBottomSheet(
+    return showModalBottomSheet<PunchInRoute>(
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -804,10 +894,7 @@ class _HomeScreenState extends State<HomeScreen>
                   title: 'Resume Session',
                   subtitle:
                       'Punched out at ${AppUtils.formatTime(punchOutTime)}',
-                  onTap: () {
-                    Navigator.pop(context);
-                    _resumeSession(context.read<HomeBloc>());
-                  },
+                  onTap: () => Navigator.pop(context, PunchInRoute.resume),
                 ),
                 const SizedBox(height: 12),
               ],
@@ -817,10 +904,7 @@ class _HomeScreenState extends State<HomeScreen>
                 iconColor: AppTheme.punchIn,
                 title: 'Fresh Punch In',
                 subtitle: 'Start a new session for today',
-                onTap: () {
-                  Navigator.pop(context);
-                  _handlePunchIn(state);
-                },
+                onTap: () => Navigator.pop(context, PunchInRoute.fresh),
               ),
               const SizedBox(height: 8),
             ],
@@ -915,10 +999,6 @@ class _HomeScreenState extends State<HomeScreen>
         }
         if (state is PunchInSuccess) {
           context.read<HomeBloc>().add(HomeInitEvent(_targetUserId));
-        } else if (state is PunchOutSuccess) {
-          if (state.thenLogout) {
-            context.read<AuthBloc>().add(LogoutEvent());
-          }
         } else if (state is HomeError) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -932,7 +1012,7 @@ class _HomeScreenState extends State<HomeScreen>
           final at = state.autoPunchedOutAt!;
           final bloc = context.read<HomeBloc>();
           bloc.add(AutoPunchOutAcknowledgedEvent()); // show it only once
-          _showAutoPunchOutDialog(context, bloc, at);
+          _showAutoPunchOutDialog(context, bloc, at, state.tracking?.startTime);
         } else if (state is HomeLoaded &&
             state.permissionPunchOut != null &&
             !_isReadOnly) {
@@ -1180,21 +1260,10 @@ class _HomeScreenState extends State<HomeScreen>
     bool isPunchedOut,
     bool isPunchingOut,
   ) {
-    // Day is done — show Punch In FAB that opens the options sheet.
-    // User can resume today's accidental punch-out or start a fresh session.
-    if (isPunchedOut) {
+    // Not punched in (including punched out earlier today).
+    if (isPunchedOut || !isPunchedIn) {
       return FloatingActionButton.extended(
-        onPressed: loaded != null ? () => _showPunchInOptions(context, loaded) : null,
-        backgroundColor: AppTheme.punchIn,
-        icon: const Icon(Icons.fingerprint_rounded),
-        label: Text('Punch In', style: AppTheme.sora(14, weight: FontWeight.w600, color: Colors.white)),
-      );
-    }
-
-    // Not yet punched in — go straight to camera (no resumable session today).
-    if (!isPunchedIn) {
-      return FloatingActionButton.extended(
-        onPressed: loaded != null ? () => _handlePunchIn(loaded) : null,
+        onPressed: loaded != null ? _punchIn : null,
         backgroundColor: AppTheme.punchIn,
         icon: const Icon(Icons.fingerprint_rounded),
         label: Text('Punch In', style: AppTheme.sora(14, weight: FontWeight.w600, color: Colors.white)),

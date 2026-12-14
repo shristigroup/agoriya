@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:firebase_messaging/firebase_messaging.dart' show AuthorizationStatus;
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -15,12 +14,13 @@ import '../../../data/models/tracking_model.dart';
 import '../../../core/utils/app_utils.dart';
 import '../../../services/location_tracking_service.dart';
 import '../../../services/location_sync_service.dart';
-import '../../../services/network_check.dart';
 import '../../../services/notification_service.dart';
 import '../../../services/punch_out_errors.dart';
+import '../../../services/punch_services.dart';
 
 class HomeBloc extends Bloc<HomeEvent, HomeState> {
   final String userId;
+  final PunchServices services;
 
   bool _snapping = false;
   Completer<void>? _snapDone;
@@ -34,7 +34,8 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
   StreamSubscription? _newPointSub;
   StreamSubscription? _autoPunchOutSub;
 
-  HomeBloc({required this.userId}) : super(HomeInitial()) {
+  HomeBloc({required this.userId, this.services = const PunchServices()})
+      : super(HomeInitial()) {
     on<HomeInitEvent>(_onInit);
     on<PunchInEvent>(_onPunchIn);
     on<PunchOutEvent>(_onPunchOut);
@@ -57,12 +58,10 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     on<CheckOutVisitEvent>(_onCheckOutVisit);
     on<AddCommentEvent>(_onAddComment);
 
-    final bgService = FlutterBackgroundService();
-
     _autoPunchOutSub = NotificationService.autoPunchOutEvents
         .listen((_) => add(ReconcileWithServerEvent()));
 
-    _newPointSub = bgService.on('newPoint').listen((data) {
+    _newPointSub = services.locationUpdates.listen((data) {
       if (data == null) return;
       final batch = ((data['currentBatch'] as List?) ?? const [])
           .map((e) => LocationPoint.fromJson(Map<String, dynamic>.from(e)))
@@ -161,7 +160,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
     // Check the connection before touching anything. Offline, the final sync
     // and the punch-out write would just queue and never finish, and tracking
     // has to keep running if the user can't punch out.
-    if (!await NetworkCheck.isOnline()) {
+    if (!await services.isOnline()) {
       emit(HomeError(PunchOutMessages.offline));
       emit(current.copyWith(isPunchingOut: false));
       _punchingOut = false;
@@ -188,19 +187,18 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
       // the server, with nothing feeding it, whenever this write fails.
       // (If the write times out it may still land later; the next resume
       // then finds the session closed and reconciles it.)
-      final updatedTracking = await DataManager.punchOut(
+      final updatedTracking = await services.closeSession(
         userId: userId,
-        currentTracking: current.tracking!,
-        timestamp: now,
+        tracking: current.tracking!,
+        at: now,
         anomaly: event.anomaly,
       );
 
-      LocationTrackingService.stop();
+      services.stopTracking();
 
       emit(PunchOutSuccess(
         tracking: updatedTracking,
         totalTime: updatedTracking.attendanceDuration,
-        thenLogout: event.thenLogout,
       ));
     } catch (e) {
       print('[HomeBloc] punchOut error: $e');
@@ -533,7 +531,7 @@ class HomeBloc extends Bloc<HomeEvent, HomeState> {
 
     try {
       final result =
-          await LocationSyncService.processBatchAndEmitLatestLocationData(
+          await services.syncLocations(
         userId: userId,
         trackingId: current.tracking!.id,
         forceSync: forceSync,

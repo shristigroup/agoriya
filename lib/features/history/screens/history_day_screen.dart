@@ -40,15 +40,34 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
   List<LocationPoint> _locations = [];
   _RouteState _routeState = _RouteState.idle;
 
-  // Punch-in image (fetched on demand)
+  // Punch-in selfie (fetched on demand)
   _ImageState _imageState = _ImageState.idle;
   String? _punchInImageUrl;
+
+  late final bool _hasSelfie = widget.tracking.punchInImage != null;
+
+  /// Set by "Show Route", cleared on leaving it, so coming back offers the
+  /// replay again.
+  bool _showRoute = false;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: _hasSelfie ? 3 : 2, vsync: this);
+    final routeTab = _hasSelfie ? 1 : 0;
+    _tabController.addListener(() {
+      if (_tabController.index != routeTab && _showRoute) setState(() => _showRoute = false);
+    });
     _fetchVisits();
+    // A selfie already viewed while the app has been running is still in
+    // Flutter's in-memory image cache: show it without asking again.
+    final url = widget.tracking.punchInImage;
+    if (url != null &&
+        url.startsWith('http') &&
+        PaintingBinding.instance.imageCache.containsKey(NetworkImage(url))) {
+      _punchInImageUrl = url;
+      _imageState = _ImageState.loaded;
+    }
   }
 
   @override
@@ -68,6 +87,8 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
   }
 
   Future<void> _fetchRoute() async {
+    setState(() => _showRoute = true);
+    if (_routeState == _RouteState.loaded) return; // already read: just replay
     setState(() => _routeState = _RouteState.loading);
     try {
       final points = await DataManager.getLocationsForTracking(
@@ -111,7 +132,11 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
               unselectedLabelColor: Colors.white60,
               labelStyle: AppTheme.sora(14, weight: FontWeight.w600),
               unselectedLabelStyle: AppTheme.sora(14),
-              tabs: const [Tab(text: 'Track'), Tab(text: 'Visits')],
+              tabs: [
+                if (_hasSelfie) const Tab(text: 'Selfie'),
+                const Tab(text: 'Route'),
+                const Tab(text: 'Visits'),
+              ],
             ),
           ),
 
@@ -119,7 +144,8 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
             child: TabBarView(
               controller: _tabController,
               children: [
-                _buildTrackTab(),
+                if (_hasSelfie) _buildSelfie(),
+                _buildRoute(),
                 _buildVisitsTab(),
               ],
             ),
@@ -212,94 +238,83 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
     }
   }
 
-  // ── Track tab ─────────────────────────────────────────────────────────────
+  // ── Route tab ─────────────────────────────────────────────────────────────
 
-  Widget _buildTrackTab() {
-    final hasPunchInImage = widget.tracking.punchInImage != null;
-    Widget mapSection;
-    if (_routeState == _RouteState.loaded) {
-      mapSection = TrackTab(
-        attendance: widget.tracking,
-        locations: _locations,
-        isReadOnly: true,
-        isSnapping: false,
-      );
-    } else {
-      mapSection = _buildRouteLoadSection();
+  Widget _buildRoute() => (_showRoute && _routeState == _RouteState.loaded)
+      ? TrackTab(
+          attendance: widget.tracking,
+          locations: _locations,
+          isReadOnly: true,
+          isSnapping: false,
+        )
+      : _buildRouteLoadSection();
+
+  // ── Selfie tab ────────────────────────────────────────────────────────────
+
+  /// The punch-in photo, whole and zoomable, so the surroundings can be checked.
+  Widget _buildSelfie() {
+    const spinner = Center(child: CircularProgressIndicator(color: Colors.white));
+    final Widget child;
+    switch (_imageState) {
+      case _ImageState.idle:
+        child = Center(
+            child: _bigButton(Icons.image_outlined, 'Show Selfie', _fetchPunchInImage));
+      case _ImageState.loading:
+        child = spinner;
+      case _ImageState.error:
+        child = Center(
+            child: _bigButton(Icons.refresh, 'Retry Selfie', _fetchPunchInImage));
+      case _ImageState.loaded:
+        child = InteractiveViewer(
+          maxScale: 5,
+          child: SizedBox.expand(
+            child: Image.network(
+              _punchInImageUrl!,
+              fit: BoxFit.contain,
+              frameBuilder: (_, image, frame, synchronous) =>
+                  synchronous || frame != null ? image : spinner,
+              errorBuilder: (_, __, ___) => Center(
+                child: Text('Could not load image',
+                    style: AppTheme.sora(14, color: Colors.white70)),
+              ),
+            ),
+          ),
+        );
     }
-    if (!hasPunchInImage) return mapSection;
-    return Column(
-      children: [
-        _buildPunchInImageSection(),
-        Expanded(child: mapSection),
-      ],
-    );
+    return ColoredBox(color: Colors.black, child: child);
   }
 
-  Widget _buildPunchInImageSection() {
+  Widget _bigButton(IconData icon, String label, VoidCallback onTap) {
     return Container(
-      width: double.infinity,
-      color: AppTheme.surface,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.2), blurRadius: 12),
+        ],
+      ),
       child: Material(
         color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
         child: InkWell(
-          onTap: _imageState == _ImageState.idle ? _fetchPunchInImage : null,
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: _buildPunchInImageContent(),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: AppTheme.primary, size: 24),
+                const SizedBox(width: 12),
+                Text(label,
+                    style: AppTheme.sora(15,
+                        weight: FontWeight.w600, color: AppTheme.primary)),
+              ],
+            ),
           ),
         ),
       ),
     );
-  }
-
-  Widget _buildPunchInImageContent() {
-    switch (_imageState) {
-      case _ImageState.idle:
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.image_outlined, size: 20, color: AppTheme.primary),
-            const SizedBox(width: 8),
-            Text('Load punch in image',
-                style: AppTheme.sora(13, color: AppTheme.primary,
-                    weight: FontWeight.w600)),
-          ],
-        );
-      case _ImageState.loading:
-        return const SizedBox(
-          height: 20,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(width: 20, height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primary)),
-              SizedBox(width: 12),
-              Text('Loading...'),
-            ],
-          ),
-        );
-      case _ImageState.error:
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline, size: 20, color: Colors.red),
-            const SizedBox(width: 8),
-            Text('Could not load image',
-                style: AppTheme.sora(13, color: Colors.red)),
-          ],
-        );
-      case _ImageState.loaded:
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Image.network(
-            _punchInImageUrl!,
-            width: double.infinity,
-            height: 200,
-            fit: BoxFit.cover,
-          ),
-        );
-    }
   }
 
   Widget _buildRouteLoadSection() {
@@ -349,42 +364,7 @@ class _HistoryDayScreenState extends State<HistoryDayScreen>
                   label: const Text('Retry'),
                 ),
               ] else ...[
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.2),
-                        blurRadius: 12,
-                      ),
-                    ],
-                  ),
-                  child: Material(
-                    color: Colors.transparent,
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      onTap: _fetchRoute,
-                      borderRadius: BorderRadius.circular(14),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 24, vertical: 16),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.route_rounded,
-                                color: AppTheme.primary, size: 24),
-                            const SizedBox(width: 12),
-                            Text('Show Route',
-                                style: AppTheme.sora(15,
-                                    weight: FontWeight.w600,
-                                    color: AppTheme.primary)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                _bigButton(Icons.route_rounded, 'Show Route', _fetchRoute),
                 const SizedBox(height: 10),
                 Text(
                   'Tap to load the GPS route for this session',

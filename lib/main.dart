@@ -200,6 +200,7 @@ class _AppEntry extends StatelessWidget {
               }
             } catch (_) {}
             DeviceInfoService.report(state.user.id);
+            ShiftService.myShift(); // keeps a copy of the user's shift on the phone
           });
 
           return BlocProvider(

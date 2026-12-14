@@ -79,7 +79,7 @@ class FirestoreAssistantData implements AssistantData {
 
   @override
   Future<List<PlaceResult>> searchPlaces(String query) async {
-    final near = await ShiftService.lastKnown(null);
+    final near = await ShiftService.lastKnown();
     return _places.search(query, nearLat: near?.lat, nearLng: near?.lng);
   }
 

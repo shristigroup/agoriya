@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../../core/constants/app_constants.dart';
+import '../models/shift_model.dart';
 import '../models/user_model.dart';
 import '../models/tracking_model.dart';
 import '../models/visit_model.dart';
@@ -121,6 +122,30 @@ class LocalStorageService {
 
   static Future<void> clearUser() async {
     await _userBox.delete(AppConstants.currentUserKey);
+    await _userBox.delete(_myShiftKey);
+  }
+
+  // ─── The user's shift ─────────────────────────────────────────────────────
+
+  static const _myShiftKey = 'my_shift';
+
+  /// A copy of the user's shift for when the phone is offline; null removes it.
+  static Future<void> saveMyShift(ShiftModel? shift) async {
+    if (shift == null) {
+      await _userBox.delete(_myShiftKey);
+    } else {
+      await _userBox.put(_myShiftKey, shift.toJson());
+    }
+  }
+
+  static ShiftModel? getMyShift() {
+    final raw = _userBox.get(_myShiftKey);
+    if (raw is! String) return null;
+    try {
+      return ShiftModel.fromJson(raw);
+    } catch (_) {
+      return null;
+    }
   }
 
   // ─── AI assistant consent ─────────────────────────────────────────────────

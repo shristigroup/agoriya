@@ -45,6 +45,10 @@ class ShiftCheck {
   }
 }
 
+/// The place this punch is checked against, or null when there is none.
+ShiftLocation? placeFor(ShiftModel? shift, bool isPunchIn) =>
+    shift == null ? null : (isPunchIn ? shift.inLocation : shift.effectiveOutLocation);
+
 ShiftCheck evaluateShift({
   required ShiftModel shift,
   required bool isPunchIn,
@@ -55,7 +59,7 @@ ShiftCheck evaluateShift({
   // Late / early are worked out on the phone's own clock, so they are only
   // judged when that clock is in the shift's timezone (unknown counts as a match).
   final sameZone = deviceTimezone == null || deviceTimezone == shift.timezone;
-  final target = isPunchIn ? shift.inLocation : shift.effectiveOutLocation;
+  final target = placeFor(shift, isPunchIn);
   final geo = Geofence.check(
     target: target,
     radiusM: shift.radiusM,

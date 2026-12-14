@@ -157,10 +157,6 @@ class _PunchOutSummaryScreenState extends State<PunchOutSummaryScreen> {
   void _onState(HomeState state) {
     if (_done != null) return;
     if (state is PunchOutSuccess) {
-      if (state.thenLogout) {
-        Navigator.of(context).pop();
-        return;
-      }
       setState(() => _done = state);
       Future.delayed(const Duration(milliseconds: 3500), () {
         if (mounted) Navigator.of(context).pop(true);

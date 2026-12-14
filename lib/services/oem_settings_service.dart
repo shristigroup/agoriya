@@ -1,5 +1,5 @@
-import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/local/local_storage_service.dart';
@@ -9,12 +9,12 @@ import '../data/repositories/firestore_repository.dart';
 /// them in a vendor-specific screen. Android offers no API to READ those
 /// settings, so the flow is: explain → open the screen → on return ask the
 /// user to confirm → remember the confirmation. A later auto punch-out after
-/// that confirmation brings the guide back (see [shouldShowGuide]).
+/// that confirmation brings the guide back (see [brandIfGuideNeeded]).
 class OemBrand {
   final String name;
 
-  /// Dialog title: names the setting to change, so it is actionable before
-  /// the steps are even read.
+  /// Names the setting to change, so it is actionable before the steps are
+  /// even read.
   final String title;
   final List<String> steps;
   final bool hasBatterySaverScreen; // Xiaomi/HyperOS only
@@ -92,7 +92,7 @@ class OemSettingsService {
   /// The brand profile for this phone, or null (stock Android, iOS, unknown
   /// brand) — in which case no guide is needed.
   static Future<OemBrand?> detectBrand() async {
-    if (!Platform.isAndroid) return null;
+    if (defaultTargetPlatform != TargetPlatform.android) return null;
     try {
       final m = await _channel.invokeMethod<String>('manufacturer');
       return m == null ? null : _brandFor(m);
@@ -106,20 +106,17 @@ class OemSettingsService {
     return s == null ? null : DateTime.tryParse(s);
   }
 
-  /// Show the guide when the user hasn't confirmed yet, or when a session was
-  /// auto-closed AFTER their last confirmation (it didn't work — go again).
+  /// Show the guide only after an automatic punch-out: if the user hasn't
+  /// confirmed the settings yet, or it happened after they did (go again).
   /// [lastAutoClosedAt] is the stop time of the latest session if the server
   /// auto-closed it, else null.
   static Future<OemBrand?> brandIfGuideNeeded(
       {DateTime? lastAutoClosedAt}) async {
+    if (lastAutoClosedAt == null) return null;
     final brand = await detectBrand();
     if (brand == null) return null;
     final confirmed = confirmedAt;
-    if (confirmed == null) return brand;
-    if (lastAutoClosedAt != null && lastAutoClosedAt.isAfter(confirmed)) {
-      return brand;
-    }
-    return null;
+    return confirmed == null || lastAutoClosedAt.isAfter(confirmed) ? brand : null;
   }
 
   /// "opened" | "fallback" | "failed". [kind] is "autostart" or "battery".
@@ -246,12 +243,12 @@ class _OemGuideDialogState extends State<_OemGuideDialog>
     }
 
     return AlertDialog(
-      title: Text(widget.brand.title),
+      title: const Text('Your last session got auto punched out'),
       content: SingleChildScrollView(
         child: Text(
           'On ${widget.brand.name} phones, the system can stop TrackFolks in '
           'the background, which punches you out automatically.\n\n'
-          'Please change these settings:\n\n$steps',
+          '${widget.brand.title}:\n\n$steps',
         ),
       ),
       actions: [
