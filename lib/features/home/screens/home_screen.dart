@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/app_utils.dart';
 import '../../../data/local/local_storage_service.dart';
 import '../../../data/data_manager.dart';
+import '../../../data/models/shift_model.dart';
 import '../../../data/models/tracking_model.dart';
 import '../../../data/models/visit_model.dart';
 import '../../../data/repositories/firestore_repository.dart';
@@ -56,6 +57,7 @@ class _HomeScreenState extends State<HomeScreen>
   late TabController _tabController;
   int _currentTab = 0;
   bool _loadingDialogOpen = false;
+  int _loadingDialogId = 0;
 
   /// Bumped on app resume; the map tab's key, so it re-renders (and redraws).
   int _resumeCount = 0;
@@ -90,7 +92,7 @@ class _HomeScreenState extends State<HomeScreen>
     ShiftActionBus.pending.value = null;
     final punchedIn = s.tracking != null && s.tracking!.isPunchedIn;
     if (action == 'in' && !punchedIn) {
-      _handlePunchIn(s);
+      _punchIn();
     } else if (action == 'out' && punchedIn) {
       _handlePunchOut();
     }
@@ -402,7 +404,7 @@ class _HomeScreenState extends State<HomeScreen>
     return true;
   }
 
-  /// Advisory steps shown just before the selfie. Never blocks punch-in.
+  /// Advisory steps shown before punching in or resuming. Never blocks either.
   ///  - Android phone brands that kill background apps: a guide to the
   ///    vendor's autostart/battery screens — first time, and again whenever
   ///    the latest session was auto-closed after the user last confirmed.
@@ -413,6 +415,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     if (Platform.isAndroid) {
       DateTime? lastAutoClosedAt;
+      _showLoadingDialog('Checking your last session...');
       try {
         final latest = await FirestoreRepository().getLatestTracking(user.id);
         if (latest != null && latest.wasAutoClosed) {
@@ -421,6 +424,7 @@ class _HomeScreenState extends State<HomeScreen>
       } catch (_) {}
       final brand = await OemSettingsService.brandIfGuideNeeded(
           lastAutoClosedAt: lastAutoClosedAt);
+      if (mounted) _dismissLoadingDialog();
       if (brand != null && mounted) {
         await OemSettingsService.showGuide(context, user.id, brand);
       }
@@ -460,11 +464,11 @@ class _HomeScreenState extends State<HomeScreen>
     return false;
   }
 
-  Future<void> _resumeSession(HomeBloc bloc) async {
-    if (await _passesVersionGate()) bloc.add(ResumeSessionEvent());
-  }
-
-  Future<void> _handlePunchIn(HomeLoaded state) async {
+  /// The one way to punch in: the button, a shift reminder and the "punched
+  /// out automatically" dialog all come here. It decides whether this resumes
+  /// today's session or starts a new one. [wantsResume] is set when the user
+  /// has already tapped "Resume session", so they are not asked again.
+  Future<void> _punchIn({bool wantsResume = false}) async {
     // Before any permission prompt or selfie, so an outdated app fails fast.
     if (!await _passesVersionGate()) return;
     // Refresh the user's device/permission snapshot as they start a session.
@@ -473,12 +477,35 @@ class _HomeScreenState extends State<HomeScreen>
       DeviceInfoService.report(currentUser.id, force: true);
     }
 
+    // Also needed to resume: permissions may have been turned off since.
     if (!await _ensureLocationPermission()) return;
     if (!await _ensurePunchInPermissions()) return;
     await _maybeShowPunchInGuides();
     if (!mounted) return;
 
-    final shiftCheck = await _punchCheckWithShiftBoundaryAndLocation(state, isPunchIn: true);
+    final shift = await _fetchShift();
+    if (!mounted) return;
+
+    final bloc = context.read<HomeBloc>();
+    final state = bloc.state;
+    if (state is! HomeLoaded || state.isPunchedIn) return;
+
+    // A session punched out today may be resumed instead of starting a new one.
+    final session = state.tracking;
+    if (session != null && session.isPunchedOut) {
+      PunchInRoute? route = punchInRoute(
+          shift: shift, sessionStart: session.startTime, now: DateTime.now());
+      if (route == PunchInRoute.ask) {
+        route = wantsResume ? PunchInRoute.resume : await _showPunchInOptions(state);
+      }
+      if (route == null || !mounted) return;
+      if (route == PunchInRoute.resume) {
+        bloc.add(ResumeSessionEvent());
+        return;
+      }
+    }
+
+    final shiftCheck = await _punchCheckWithShiftBoundaryAndLocation(shift, isPunchIn: true);
     if (!shiftCheck.proceed || !mounted) return;
 
     final file = await Navigator.of(context).push<File>(
@@ -560,9 +587,9 @@ class _HomeScreenState extends State<HomeScreen>
       ),
     ) == true;
     if (confirmed && mounted) {
-      final shiftCheck = await _punchCheckWithShiftBoundaryAndLocation(
-          state is HomeLoaded ? state : null,
-          isPunchIn: false);
+      final shift = await _fetchShift();
+      final shiftCheck =
+          await _punchCheckWithShiftBoundaryAndLocation(shift, isPunchIn: false);
       if (!shiftCheck.proceed || !mounted) return false;
       context.read<HomeBloc>().add(PunchOutEvent(anomaly: shiftCheck.anomaly));
       return _openPunchOutScreen(reload: !fromLogout);
@@ -594,14 +621,21 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  /// The user's shift: from the server, else the copy on the phone, else none.
+  Future<ShiftModel?> _fetchShift() async {
+    _showLoadingDialog('Checking your shift...');
+    final shift = await ShiftService.myShift();
+    if (mounted) _dismissLoadingDialog();
+    return shift;
+  }
+
   /// Compares this punch-in / punch-out with the user's shift (if they have
   /// one): late or early, and far from the shift's place. If the shift has a
   /// place, the user's actual position is required (no position, no punch). If
   /// they are far, asks first. `proceed` false means they chose not to carry on.
   Future<({bool proceed, Map<String, dynamic>? anomaly})> _punchCheckWithShiftBoundaryAndLocation(
-      HomeLoaded? loaded,
+      ShiftModel? shift,
       {required bool isPunchIn}) async {
-    final shift = await ShiftService.myShift();
     if (shift == null) return (proceed: true, anomaly: null);
     final place = placeFor(shift, isPunchIn);
     KnownPosition? position;
@@ -634,7 +668,7 @@ class _HomeScreenState extends State<HomeScreen>
   /// user gives up.
   Future<KnownPosition?> _requirePosition(String placeName) async {
     Future<PositionResult> fetch() async {
-      _showLoadingDialog('Getting your location...');
+      _showLoadingDialog('Checking your location...');
       final result = await ShiftService.currentPosition();
       if (mounted) _dismissLoadingDialog();
       return result;
@@ -658,31 +692,10 @@ class _HomeScreenState extends State<HomeScreen>
     return result.position;
   }
 
-  /// Punch In after a punch-out: with a shift that has hours, resume the session
-  /// if it is younger than the shift, otherwise punch in afresh; with no such
-  /// shift, let the user choose.
-  Future<void> _onPunchInAfterPunchOut(HomeLoaded state) async {
-    _showLoadingDialog('Checking your shift...');
-    final shift = await ShiftService.myShift();
-    if (mounted) _dismissLoadingDialog();
-    if (!mounted) return;
-    final route = punchInRoute(
-        shift: shift,
-        sessionStart: state.tracking?.startTime ?? DateTime.now(),
-        now: DateTime.now());
-    switch (route) {
-      case PunchInRoute.resume:
-        await _resumeSession(context.read<HomeBloc>());
-      case PunchInRoute.fresh:
-        await _handlePunchIn(state);
-      case PunchInRoute.ask:
-        await _showPunchInOptions(context, state);
-    }
-  }
-
   void _showLoadingDialog(String message) {
     if (_loadingDialogOpen) return;
     _loadingDialogOpen = true;
+    final id = ++_loadingDialogId;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -695,11 +708,14 @@ class _HomeScreenState extends State<HomeScreen>
           ],
         ),
       ),
-    ).whenComplete(() => _loadingDialogOpen = false);
+    ).whenComplete(() {
+      if (id == _loadingDialogId) _loadingDialogOpen = false;
+    });
   }
 
   void _dismissLoadingDialog() {
     if (_loadingDialogOpen && mounted) {
+      _loadingDialogOpen = false;
       Navigator.of(context, rootNavigator: true).pop();
     }
   }
@@ -824,7 +840,7 @@ class _HomeScreenState extends State<HomeScreen>
             ElevatedButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
-                _resumeSession(bloc);
+                _punchIn(wantsResume: true);
               },
               child: const Text('Resume session'),
             ),
@@ -836,11 +852,11 @@ class _HomeScreenState extends State<HomeScreen>
   /// Bottom sheet shown when the user taps "Punch In" after already being
   /// punched out today. Offers "Resume Session" (undo punch-out) or
   /// "Fresh Punch In" (start a brand-new session, overwriting today's data).
-  Future<void> _showPunchInOptions(
-      BuildContext context, HomeLoaded state) async {
+  /// Asks "resume or start afresh?"; null if dismissed.
+  Future<PunchInRoute?> _showPunchInOptions(HomeLoaded state) {
     final punchOutTime = state.tracking?.stopTime;
 
-    await showModalBottomSheet(
+    return showModalBottomSheet<PunchInRoute>(
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -871,10 +887,7 @@ class _HomeScreenState extends State<HomeScreen>
                   title: 'Resume Session',
                   subtitle:
                       'Punched out at ${AppUtils.formatTime(punchOutTime)}',
-                  onTap: () {
-                    Navigator.pop(context);
-                    _resumeSession(context.read<HomeBloc>());
-                  },
+                  onTap: () => Navigator.pop(context, PunchInRoute.resume),
                 ),
                 const SizedBox(height: 12),
               ],
@@ -884,10 +897,7 @@ class _HomeScreenState extends State<HomeScreen>
                 iconColor: AppTheme.punchIn,
                 title: 'Fresh Punch In',
                 subtitle: 'Start a new session for today',
-                onTap: () {
-                  Navigator.pop(context);
-                  _handlePunchIn(state);
-                },
+                onTap: () => Navigator.pop(context, PunchInRoute.fresh),
               ),
               const SizedBox(height: 8),
             ],
@@ -1243,21 +1253,10 @@ class _HomeScreenState extends State<HomeScreen>
     bool isPunchedOut,
     bool isPunchingOut,
   ) {
-    // Day is done — show Punch In FAB that opens the options sheet.
-    // User can resume today's accidental punch-out or start a fresh session.
-    if (isPunchedOut) {
+    // Not punched in (including punched out earlier today).
+    if (isPunchedOut || !isPunchedIn) {
       return FloatingActionButton.extended(
-        onPressed: loaded != null ? () => _onPunchInAfterPunchOut(loaded) : null,
-        backgroundColor: AppTheme.punchIn,
-        icon: const Icon(Icons.fingerprint_rounded),
-        label: Text('Punch In', style: AppTheme.sora(14, weight: FontWeight.w600, color: Colors.white)),
-      );
-    }
-
-    // Not yet punched in — go straight to camera (no resumable session today).
-    if (!isPunchedIn) {
-      return FloatingActionButton.extended(
-        onPressed: loaded != null ? () => _handlePunchIn(loaded) : null,
+        onPressed: loaded != null ? _punchIn : null,
         backgroundColor: AppTheme.punchIn,
         icon: const Icon(Icons.fingerprint_rounded),
         label: Text('Punch In', style: AppTheme.sora(14, weight: FontWeight.w600, color: Colors.white)),
