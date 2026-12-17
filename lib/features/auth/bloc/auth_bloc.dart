@@ -10,6 +10,7 @@ import '../../../data/local/local_storage_service.dart';
 import '../../../data/models/user_model.dart';
 import '../../../data/data_manager.dart';
 import '../../../core/utils/app_utils.dart';
+import '../../../services/meta_events_service.dart';
 
 class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
@@ -156,6 +157,13 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       await _repo.createOrUpdateUser(user);
       await LocalStorageService.saveUser(user);
       DataManager.init(user.id);
+
+      // A brand-new user who made their own org is who the Meta ads are for
+      // (someone joining their org is the goal). Not awaited: ads measurement
+      // must never slow or break sign-up.
+      if (existing == null && (event.orgCode == null || event.orgCode!.isEmpty)) {
+        unawaited(MetaEventsService.onOwnerSignedUp(user.id));
+      }
 
       // Keep the manager's `reports` map in Firestore up to date.
       final effectiveManagerId = event.managerId ?? existing?.managerId;

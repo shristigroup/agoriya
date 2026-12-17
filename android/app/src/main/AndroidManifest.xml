@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Advertising ID, for Meta ads measurement (declare it in Play Console too) -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
 
     <!-- Camera feature -->
     <uses-feature android:name="android.hardware.camera" android:required="true" />
@@ -54,6 +56,13 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="trackfolks_notifications" />
+
+        <!-- Meta (Facebook) SDK for ads measurement. Started from Dart (MetaEventsService),
+             not at launch. Event metadata (screen title, last opened link) is off. -->
+        <meta-data android:name="com.facebook.sdk.ApplicationId" android:value="@string/facebook_app_id" />
+        <meta-data android:name="com.facebook.sdk.ClientToken" android:value="@string/facebook_client_token" />
+        <meta-data android:name="com.facebook.sdk.AutoInitEnabled" android:value="false" />
+        <meta-data android:name="com.facebook.sdk.AutoLogMetaDataEnabled" android:value="false" />
 
         <!-- Don't delete the meta-data below -->
         <meta-data

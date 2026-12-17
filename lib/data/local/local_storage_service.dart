@@ -155,6 +155,14 @@ class LocalStorageService {
 
   static Future<void> saveAiConsent(String userId) => _userBox.put('ai_consent_$userId', true);
 
+  // ─── Meta ads ──────────────────────────────────────────────────────────────
+
+  /// Whether this user signed up as a new org owner on this phone, the only case
+  /// the Meta ads care about (see MetaEventsService). Cleared on logout.
+  static bool isMetaOwner(String userId) => _settingsBox.get('meta_owner_$userId') == true;
+
+  static Future<void> saveMetaOwner(String userId) => _settingsBox.put('meta_owner_$userId', true);
+
   // ─── Tracking (own user) ──────────────────────────────────────────────────
 
   /// Saves a TrackingModel keyed by its doc ID ('{date}_{HHmmss}').

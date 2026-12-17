@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Meta (Facebook) app for ads measurement. The client token is not a secret:
+         Meta designed it to ship inside apps. -->
+    <string name="facebook_app_id">2713745905710802</string>
+    <string name="facebook_client_token">156cb64f4b11907af1c96616993fd772</string>
+</resources>

@@ -209,6 +209,26 @@
           setting is saved with your profile.
         </p>
 
+        <h3>Advertising measurement</h3>
+        <p>
+          We advertise TrackFolks on Meta's services (Facebook and Instagram). To
+          learn which ads lead to people using the app, the app includes Meta's SDK.
+          It tells Meta when the app is installed and opened, together with the
+          device's model and operating system, language, time zone, screen size, and
+          an app-specific anonymous ID. Your device's advertising ID is included too,
+          unless you have deleted it or opted out of ad personalization in your
+          Android settings. This applies to the Android app.
+        </p>
+        <p>
+          If you create a new organization, the app also tells Meta that you signed
+          up, and saves that anonymous ID with our servers.
+          When someone joins your organization with its code, our server tells Meta
+          that this happened, using those identifiers, so the ad that brought you
+          can be counted as having worked. That report does not name or describe the
+          person who joined. We never send Meta your name, phone
+          number, location, attendance, visits, or photos.
+        </p>
+
         <h3>AI assistant</h3>
         <p>
           You can use an AI assistant to look at shifts and at your team, and, if you
@@ -256,13 +276,16 @@
           <li><strong>Google Firebase / Google Cloud</strong> — authentication, database (Firestore), file storage, push notifications, and server-side logic. Firebase infrastructure for TrackFolks is hosted in Google Cloud's Mumbai (India) region.</li>
           <li><strong>OSRM (Open Source Routing Machine)</strong> — recorded GPS coordinates are sent to the public OSRM routing service to snap raw location points to roads for accurate map display. This request contains coordinates and timestamps only — no name, phone number, or other identifying account information is included in these requests.</li>
           <li><strong>Google Gemini</strong> — processes what a user types into the AI assistant and the team information the assistant looks up to answer, as described under "AI assistant" above. Google handles this under its own terms for the Gemini API.</li>
+          <li><strong>Meta (Facebook / Instagram)</strong> — ad measurement only, as described under "Advertising measurement" above. Meta handles this under its own terms and privacy policy.</li>
           <li><strong>OpenStreetMap (Nominatim)</strong> — when you search for a place in the assistant or on its map, the place name and an approximate location are sent to this public search service. No name, phone number, or account information is included.</li>
         </ul>
         <div class="note">
-          We do not sell your data, and we do not share it with advertisers or data
-          brokers. Data collected by TrackFolks is visible only to your organization
+          We do not sell your data, and we do not share it with data brokers. The
+          only information that goes to an advertising service is the ad measurement
+          described under "Advertising measurement" above, which contains none of your
+          work data. Data collected by TrackFolks is visible only to your organization
           (your manager and their reporting chain) and to the third-party service
-          providers above, strictly to operate the app.
+          providers above, strictly to operate the app and to measure our ads.
         </div>
       </section>
 

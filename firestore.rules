@@ -101,6 +101,30 @@ service cloud.firestore {
       }
     }
 
+    // ─── AdAttribution/{user} — what a new owner's phone tells the server so a Meta ──
+    // ad conversion (someone joined their org) can be credited to the ad that brought
+    // them: the Meta SDK's anonymous id, tracking consent, device info. The user writes
+    // their own doc and never reads it back (so managers cannot see it either);
+    // sentAt/sentCode are written by the reportOrgMemberJoined function only.
+    function adAttributionOk(d) {
+      return d.keys().hasOnly(['anonId', 'madid', 'platform', 'advertiserTrackingEnabled',
+                               'extinfo', 'updatedAt', 'sentAt', 'sentCode']) &&
+        d.anonId is string && d.anonId.size() > 0 && d.anonId.size() <= 100 &&
+        d.get('madid', '') is string && d.get('madid', '').size() <= 100 &&
+        d.platform in ['android', 'ios'] &&
+        d.advertiserTrackingEnabled is bool &&
+        d.extinfo is list && d.extinfo.size() <= 16;
+    }
+    match /AdAttribution/{userId} {
+      allow create: if isSignedIn() && request.auth.token.userId == userId &&
+        !('sentAt' in request.resource.data) && !('sentCode' in request.resource.data) &&
+        adAttributionOk(request.resource.data);
+      allow update: if isSignedIn() && request.auth.token.userId == userId &&
+        request.resource.data.get('sentAt', null) == resource.data.get('sentAt', null) &&
+        request.resource.data.get('sentCode', null) == resource.data.get('sentCode', null) &&
+        adAttributionOk(request.resource.data);
+    }
+
     // ─── Config/assistant — the AI assistant's settings and texts: read-only for the app ─
     match /Config/assistant {
       allow read: if isSignedIn();
