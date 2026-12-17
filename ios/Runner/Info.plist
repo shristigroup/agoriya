@@ -69,6 +69,38 @@
 					<string>com.googleusercontent.apps.688027395428-08vvjeaatmsplev5853ornga2f39jvbv</string>
 				</array>
 			</dict>
+			<dict>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>fb2713745905710802</string>
+				</array>
+			</dict>
+		</array>
+		<!-- Meta (Facebook) SDK for ads measurement. FacebookAutoInitEnabled must stay false:
+		     the SDK is started from Dart, and only when Meta is switched on for iOS
+		     (MetaEventsService). The client token is not a secret. -->
+		<key>FacebookAutoInitEnabled</key>
+		<false/>
+		<key>FacebookAppID</key>
+		<string>2713745905710802</string>
+		<key>FacebookClientToken</key>
+		<string>156cb64f4b11907af1c96616993fd772</string>
+		<key>FacebookDisplayName</key>
+		<string>TrackFolks</string>
+		<key>FBSDKAutoLogMetaDataEnabled</key>
+		<false/>
+		<key>NSUserTrackingUsageDescription</key>
+		<string>TrackFolks uses this to measure which of our ads led to people using the app. Your location and work data are never used for ads.</string>
+		<key>SKAdNetworkItems</key>
+		<array>
+			<dict>
+				<key>SKAdNetworkIdentifier</key>
+				<string>v9wttpbfk9.skadnetwork</string>
+			</dict>
+			<dict>
+				<key>SKAdNetworkIdentifier</key>
+				<string>n38lu8286q.skadnetwork</string>
+			</dict>
 		</array>
 		<!-- Firebase Messaging -->
 		<key>FirebaseAppDelegateProxyEnabled</key>
