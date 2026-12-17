@@ -1,7 +1,7 @@
 name: agoriya
 description: Agoriya v1.0 - Field Force Tracking App
 publish_to: 'none'
-version: 6.0.1+34
+version: 6.0.2+35
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -67,7 +67,6 @@ dependencies:
   flutter_timezone: ^5.1.1
   firebase_database: ^13.1.0
   facebook_app_events: ^0.35.0
-  app_tracking_transparency: ^2.0.7
 
 dev_dependencies:
   flutter_test:

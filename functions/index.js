@@ -640,11 +640,6 @@ exports.syncOrgCodeCount = onDocumentWritten(
   }
 );
 
-// ─── 6a. Meta ads: report the owner's first joined member ─────────────────────
-// Fires off the same Codes/{code}.currentUserCount that syncOrgCodeCount keeps.
-// See metaEvents.js.
-exports.reportOrgMemberJoined = require("./metaEvents").orgMemberJoinedPostToMeta({ db });
-
 // ─── 7. Managers array: keep CF-maintained list of manager UIDs on each user ──
 // This array is used by Firestore rules to grant managers read/write access
 // to their reports' documents without a separate query.
@@ -848,7 +843,6 @@ exports.deleteMyAccount = onRequest(
       // Best effort: the account itself is already gone.
       try {
         await db.recursiveDelete(db.collection("AssistantLogs").doc(targetId));
-        await db.collection("AdAttribution").doc(targetId).delete(); // Meta ads identifiers
         if (target.code) {
           const onShift = await db.collection(`Codes/${target.code}/Shifts`)
             .where("userIds", "array-contains", targetId).get();

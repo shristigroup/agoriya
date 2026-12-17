@@ -205,7 +205,7 @@ class _AppEntry extends StatelessWidget {
               }
             } catch (_) {}
             DeviceInfoService.report(state.user.id);
-            MetaEventsService.refreshIfOwner(state.user.id);
+            MetaEventsService.reportJoinIfAny(state.user.id);
             ShiftService.myShift(); // keeps a copy of the user's shift on the phone
           });
 

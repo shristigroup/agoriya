@@ -81,6 +81,8 @@
 		     (MetaEventsService). The client token is not a secret. -->
 		<key>FacebookAutoInitEnabled</key>
 		<false/>
+		<key>FacebookAdvertiserIDCollectionEnabled</key>
+		<false/>
 		<key>FacebookAppID</key>
 		<string>2713745905710802</string>
 		<key>FacebookClientToken</key>
@@ -89,8 +91,6 @@
 		<string>TrackFolks</string>
 		<key>FBSDKAutoLogMetaDataEnabled</key>
 		<false/>
-		<key>NSUserTrackingUsageDescription</key>
-		<string>TrackFolks uses this to measure which of our ads led to people using the app. Your location and work data are never used for ads.</string>
 		<key>SKAdNetworkItems</key>
 		<array>
 			<dict>

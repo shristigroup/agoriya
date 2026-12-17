@@ -162,7 +162,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       // (someone joining their org is the goal). Not awaited: ads measurement
       // must never slow or break sign-up.
       if (existing == null && (event.orgCode == null || event.orgCode!.isEmpty)) {
-        unawaited(MetaEventsService.onOwnerSignedUp(user.id));
+        unawaited(MetaEventsService.onOwnerSignedUp(user.id, resolvedCode));
       }
 
       // Keep the manager's `reports` map in Firestore up to date.
