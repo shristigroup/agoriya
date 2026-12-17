@@ -12,8 +12,9 @@ import '../data/local/local_storage_service.dart';
 ///
 /// The ads are aimed at owners: the person who clicks an ad installs the app and
 /// creates an org, and the goal is that someone joins with their org code. The
-/// SDK reports installs and app opens on its own. The sign-up and the join are
-/// reported by the server (functions/metaEvents.js), never from here;
+/// SDK reports installs and app opens on its own, and the owner's sign-up is logged
+/// here. The join happens on another person's phone, so it is reported by the
+/// server (functions/metaEvents.js);
 /// this service gives the server what it needs to credit the right install, by
 /// saving the SDK's anonymous id to AdAttribution/{userId}.
 ///
@@ -57,13 +58,15 @@ class MetaEventsService {
   }
 
   /// A new user has just created an org (signed up without an org code).
-  /// The only user the ads are about, so only they get a doc. Writing it is what
-  /// makes the server report the sign-up.
+  /// The only user the ads are about, so only they get the registration event
+  /// and a doc for the server to find. The event is logged in the app, not the
+  /// server, so that SKAdNetwork can count it for people who decline tracking.
   static Future<void> onOwnerSignedUp(String userId) async {
     try {
       if (!_enabled) return;
       await LocalStorageService.saveMetaOwner(userId);
       if (!await init()) return;
+      await _fb.logCompletedRegistration(registrationMethod: 'phone');
       await saveAttribution(userId);
     } catch (e) {
       print('[Meta] onOwnerSignedUp failed: $e');

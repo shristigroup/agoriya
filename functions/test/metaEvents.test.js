@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const {
-  crossedSecondMember, needsRegistrationReport, normalizeExtinfo, buildRequest, isRetryableStatus,
+  crossedSecondMember, mayReport, normalizeExtinfo, buildRequest, isRetryableStatus,
 } = require("../metaEvents");
 
 test("fires when the owner's org goes from alone to having a second member", () => {
@@ -31,7 +31,8 @@ test("extinfo is always 16 strings with the platform version marker first", () =
 
 test("the request credits the owner's install and is deduplicated per org", () => {
   const body = buildRequest({
-    eventId: "org_joined_ABC234",
+    code: "ABC234",
+    memberCount: 2,
     attribution: { anonId: "anon-1", madid: "idfa-1", platform: "android", advertiserTrackingEnabled: true, extinfo: [] },
     nowMs: 1_700_000_123_456,
     token: "T",
@@ -50,7 +51,7 @@ test("the request credits the owner's install and is deduplicated per org", () =
 
 test("no advertising id and tracking refused: neither is sent as true, test code is passed on", () => {
   const body = buildRequest({
-    eventId: "org_joined_ABC234", nowMs: 1000, token: "T", testEventCode: "TEST1",
+    code: "ABC234", memberCount: 2, nowMs: 1000, token: "T", testEventCode: "TEST1",
     attribution: { anonId: "anon-1", platform: "ios", advertiserTrackingEnabled: false },
   });
   assert.deepStrictEqual(body.data[0].user_data, { anon_id: "anon-1" });
@@ -67,9 +68,8 @@ test("only rate limits and server errors are retried", () => {
   assert.strictEqual(isRetryableStatus(403), false);
 });
 
-test("a sign-up is reported once, and only when there is an install to credit", () => {
-  assert.strictEqual(needsRegistrationReport({ anonId: "a" }), true);
-  assert.strictEqual(needsRegistrationReport({ anonId: "a", registrationSentAt: {} }), false);
-  assert.strictEqual(needsRegistrationReport({}), false);
-  assert.strictEqual(needsRegistrationReport(null), false);
+test("nothing is reported for an iPhone owner who has not allowed tracking", () => {
+  assert.strictEqual(mayReport({ platform: "ios", advertiserTrackingEnabled: false }), false);
+  assert.strictEqual(mayReport({ platform: "ios", advertiserTrackingEnabled: true }), true);
+  assert.strictEqual(mayReport({ platform: "android", advertiserTrackingEnabled: true }), true);
 });

@@ -56,15 +56,6 @@ test("the user cannot set or change the server's sent marker", async () => {
   await assertFails(updateDoc(doc(db, "AdAttribution/owner"), { sentAt: new Date(2000) }));
 });
 
-test("the user cannot set or change the server's registration marker", async () => {
-  const db = as("owner");
-  await assertFails(setDoc(doc(db, "AdAttribution/owner"), attribution({ registrationSentAt: new Date() })));
-  await env.withSecurityRulesDisabled((ctx) =>
-    setDoc(doc(ctx.firestore(), "AdAttribution/owner"), attribution({ registrationSentAt: new Date(1000) })));
-  await assertSucceeds(updateDoc(doc(db, "AdAttribution/owner"), { anonId: "anon-2" }));
-  await assertFails(updateDoc(doc(db, "AdAttribution/owner"), { registrationSentAt: new Date(2000) }));
-});
-
 test("only the expected fields, of the expected kinds", async () => {
   const db = as("owner");
   await assertFails(setDoc(doc(db, "AdAttribution/owner"), attribution({ phone: "+911234567890" })));

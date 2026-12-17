@@ -644,7 +644,6 @@ exports.syncOrgCodeCount = onDocumentWritten(
 // Fires off the same Codes/{code}.currentUserCount that syncOrgCodeCount keeps.
 // See metaEvents.js.
 exports.reportOrgMemberJoined = require("./metaEvents").onOrgCodeWritten({ db });
-exports.reportOwnerSignedUp = require("./metaEvents").onAdAttributionWritten();
 
 // ─── 7. Managers array: keep CF-maintained list of manager UIDs on each user ──
 // This array is used by Firestore rules to grant managers read/write access
