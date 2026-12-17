@@ -46,8 +46,8 @@ void main() async {
 
   runApp(const TrackFolksApp());
 
-  // Meta ads measurement: after the first frame, so the iOS tracking prompt can
-  // show. Not awaited, and never throws.
+  // Starts the Meta SDK, which reports the install and app open. Not awaited, so it
+  // doesn't delay startup. Code that logs events awaits this same init().
   unawaited(MetaEventsService.init());
 }
 
