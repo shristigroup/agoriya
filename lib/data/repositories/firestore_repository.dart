@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -22,6 +23,32 @@ class FirestoreDocumentSizeLimitException implements Exception {
   FirestoreDocumentSizeLimitException(this.message);
   @override
   String toString() => 'FirestoreDocumentSizeLimitException: $message';
+}
+
+/// A Cloud Function answered with a status a second try can fix: 429 or 5xx,
+/// for example while a new instance is still starting. See [_retryOnce].
+class _ServerBusyException implements Exception {
+  final String message;
+  _ServerBusyException(this.message);
+  @override
+  String toString() => message;
+}
+
+/// Runs [call], and once more after a short pause if it failed in a way a second
+/// try can fix: no answer in time, a dropped connection, or [_ServerBusyException].
+/// Only for calls that are safe to repeat (the lookups below only read). Any other
+/// failure, such as a 4xx answer, is thrown at once.
+Future<T> _retryOnce<T>(Future<T> Function() call) async {
+  try {
+    return await call();
+  } on TimeoutException {
+    // fall through to the second try
+  } on SocketException {
+  } on http.ClientException {
+  } on _ServerBusyException {
+  }
+  await Future<void>.delayed(const Duration(milliseconds: 800));
+  return call();
 }
 
 /// How long a write the user is waiting on may take. Firestore queues writes
@@ -65,22 +92,31 @@ class FirestoreRepository {
   /// Returns null ONLY when the server says there is no such user. Network
   /// errors, timeouts and non-200 responses throw — callers must not mistake a
   /// failed lookup for "new user" (that would create a duplicate account).
+  ///
+  /// Tried twice (see [_retryOnce]): the function can be cold after a quiet
+  /// period, and a first request may time out while its instance starts.
   Future<UserModel?> getUserByPhone(String phone) async {
     final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
     if (idToken == null) throw Exception('Not signed in');
     final uri = Uri.parse(
       'https://asia-south1-agoriya-app.cloudfunctions.net/getUserByPhone',
     );
-    final response = await http
-        .post(
-          uri,
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $idToken',
-          },
-          body: jsonEncode({'phoneNumber': phone}),
-        )
-        .timeout(const Duration(seconds: 15));
+    final response = await _retryOnce(() async {
+      final r = await http
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $idToken',
+            },
+            body: jsonEncode({'phoneNumber': phone}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (r.statusCode == 429 || r.statusCode >= 500) {
+        throw _ServerBusyException('getUserByPhone failed (${r.statusCode})');
+      }
+      return r;
+    });
     if (response.statusCode != 200) {
       throw Exception('getUserByPhone failed (${response.statusCode})');
     }
@@ -471,7 +507,14 @@ class FirestoreRepository {
     final uri = Uri.parse(
       'https://asia-south1-agoriya-app.cloudfunctions.net/getOrgMembers?code=$code',
     );
-    final response = await http.get(uri).timeout(const Duration(seconds: 15));
+    // Tried twice, like getUserByPhone: the function can be cold.
+    final response = await _retryOnce(() async {
+      final r = await http.get(uri).timeout(const Duration(seconds: 10));
+      if (r.statusCode == 429 || r.statusCode >= 500) {
+        throw _ServerBusyException('Failed to load org members (${r.statusCode})');
+      }
+      return r;
+    });
     if (response.statusCode != 200) {
       throw Exception('Failed to load org members');
     }

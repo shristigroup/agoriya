@@ -155,6 +155,20 @@ class LocalStorageService {
 
   static Future<void> saveAiConsent(String userId) => _userBox.put('ai_consent_$userId', true);
 
+  // ─── Meta ads ──────────────────────────────────────────────────────────────
+
+  /// The code of the org this user created on this phone, kept until a first
+  /// member's join has been logged for the Meta ads (see MetaEventsService).
+  /// Cleared on logout.
+  static String? getMetaPendingJoin(String userId) =>
+      _settingsBox.get('meta_pending_join_$userId') as String?;
+
+  static Future<void> saveMetaPendingJoin(String userId, String code) =>
+      _settingsBox.put('meta_pending_join_$userId', code);
+
+  static Future<void> clearMetaPendingJoin(String userId) =>
+      _settingsBox.delete('meta_pending_join_$userId');
+
   // ─── Tracking (own user) ──────────────────────────────────────────────────
 
   /// Saves a TrackingModel keyed by its doc ID ('{date}_{HHmmss}').

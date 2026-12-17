@@ -7,6 +7,7 @@ import 'core/theme/app_theme.dart';
 import 'data/local/local_storage_service.dart';
 import 'data/repositories/firestore_repository.dart';
 import 'services/location_tracking_service.dart';
+import 'services/meta_events_service.dart';
 import 'services/app_version_service.dart';
 import 'services/device_info_service.dart';
 import 'services/notification_service.dart';
@@ -44,6 +45,10 @@ void main() async {
   NotificationService.onNotificationTap = _handleNotificationTap;
 
   runApp(const TrackFolksApp());
+
+  // Starts the Meta SDK, which reports the install and app open. Not awaited, so it
+  // doesn't delay startup. Code that logs events awaits this same init().
+  unawaited(MetaEventsService.init());
 }
 
 void _handleNotificationTap(Map<String, dynamic> data) {
@@ -200,6 +205,7 @@ class _AppEntry extends StatelessWidget {
               }
             } catch (_) {}
             DeviceInfoService.report(state.user.id);
+            MetaEventsService.reportJoinIfAny(state.user.id);
             ShiftService.myShift(); // keeps a copy of the user's shift on the phone
           });
 

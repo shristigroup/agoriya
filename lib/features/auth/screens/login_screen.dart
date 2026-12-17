@@ -89,7 +89,8 @@ class _LoginScreenState extends State<LoginScreen> {
           await _getPeople(preSelectManagerId: existing.managerId);
         }
       }
-    } catch (_) {
+    } catch (e) {
+      print('[Login] user lookup failed: $e');
       // Don't leave blank fields with no explanation: a returning user's
       // details failed to load (network, timeout) — let them retry.
       if (mounted) setState(() => _prefillFailed = true);
@@ -130,7 +131,8 @@ class _LoginScreenState extends State<LoginScreen> {
           _codeState = _CodeState.loaded;
         });
       }
-    } catch (_) {
+    } catch (e) {
+      print('[Login] org code / members fetch failed: $e');
       if (mounted) setState(() { _codeState = _CodeState.idle; _codeError = 'Could not reach server'; });
     }
   }
