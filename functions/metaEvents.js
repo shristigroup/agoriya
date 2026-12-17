@@ -82,7 +82,7 @@ async function postToMeta(body, fetchImpl = fetch) {
   return { ok: res.ok, status: res.status, text };
 }
 
-function onOrgCodeWritten({ db = admin.firestore(), now = Date.now, fetchImpl = fetch } = {}) {
+function orgMemberJoinedPostToMeta({ db = admin.firestore(), now = Date.now, fetchImpl = fetch } = {}) {
   return onDocumentWritten(
     { document: "Codes/{code}", region: "asia-south1", secrets: [capiToken], retry: true },
     async (event) => {
@@ -133,7 +133,7 @@ function onOrgCodeWritten({ db = admin.firestore(), now = Date.now, fetchImpl = 
 }
 
 module.exports = {
-  onOrgCodeWritten,
+  orgMemberJoinedPostToMeta,
   crossedSecondMember,
   mayReport,
   normalizeExtinfo,
