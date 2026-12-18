@@ -6,6 +6,7 @@ import 'package:firebase_messaging/firebase_messaging.dart'
     show AuthorizationStatus;
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/app_utils.dart';
 import '../../../data/local/local_storage_service.dart';
@@ -730,6 +731,23 @@ class _HomeScreenState extends State<HomeScreen>
   /// Logging out while punched in would leave the session open on the server
   /// and tracking running with no signed-in user (until the watchdog gave up
   /// on it), so punch out first, through HomeBloc's own punch-out.
+  /// Opens a section of the website ("features", "contact") in the browser.
+  Future<void> _openWebsite(String section) async {
+    try {
+      final opened = await launchUrl(
+        Uri.parse('https://tf.shristigroup.com/#$section'),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open the website.')),
+        );
+      }
+    } catch (e) {
+      print('[Home] could not open website: $e');
+    }
+  }
+
   Future<void> _handleLogout() async {
     final user = LocalStorageService.getUser();
     final tracking = DataManager.getActiveTracking();
@@ -1063,6 +1081,10 @@ class _HomeScreenState extends State<HomeScreen>
                     Navigator.of(context).push(MaterialPageRoute(
                       builder: (_) => const AssistantScreen(),
                     ));
+                  } else if (val == 'features') {
+                    _openWebsite('features');
+                  } else if (val == 'support') {
+                    _openWebsite('contact');
                   } else if (val == 'logout') {
                     _handleLogout();
                   } else if (val == 'delete_account') {
@@ -1093,6 +1115,22 @@ class _HomeScreenState extends State<HomeScreen>
                         Icon(Icons.smart_toy_outlined, size: 18, color: AppTheme.primary),
                         SizedBox(width: 10),
                         Text('Track Bot'),
+                      ]),
+                    ),
+                    const PopupMenuItem(
+                      value: 'features',
+                      child: Row(children: [
+                        Icon(Icons.auto_awesome_outlined, size: 18, color: AppTheme.primary),
+                        SizedBox(width: 10),
+                        Text('Features'),
+                      ]),
+                    ),
+                    const PopupMenuItem(
+                      value: 'support',
+                      child: Row(children: [
+                        Icon(Icons.support_agent_rounded, size: 18, color: AppTheme.primary),
+                        SizedBox(width: 10),
+                        Text('Support'),
                       ]),
                     ),
                     const PopupMenuItem(
