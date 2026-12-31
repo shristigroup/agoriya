@@ -60,16 +60,26 @@ class DeviceInfoService {
         } catch (_) {}
       }
 
-      data['locationPermission'] = await Permission.locationAlways.isGranted
-          ? 'always'
-          : (await Permission.locationWhenInUse.isGranted
-              ? 'whileInUse'
-              : 'denied');
+      data['locationPermission'] = await locationPermission();
       data['notificationsGranted'] = await Permission.notification.isGranted;
     } catch (e) {
       print('[DeviceInfo] collect failed: $e');
     }
     return data;
+  }
+
+  /// The location permission as the punch-in check sees it ('always',
+  /// 'whileInUse' or 'denied'), read the same way: through Geolocator.
+  static Future<String> locationPermission() async {
+    try {
+      return switch (await Geolocator.checkPermission()) {
+        LocationPermission.always => 'always',
+        LocationPermission.whileInUse => 'whileInUse',
+        _ => 'denied',
+      };
+    } catch (_) {
+      return 'denied';
+    }
   }
 
   /// Writes the snapshot at most once per process per user unless [force] —

@@ -46,6 +46,9 @@ post_install do |installer|
         'PERMISSION_CAMERA=1',
         'PERMISSION_PHOTOS=1',
         'PERMISSION_NOTIFICATIONS=1',
+        # Without this the permission_handler plugin reports location as denied
+        # and cannot ask for "Always" (its location code is compiled out).
+        'PERMISSION_LOCATION=1',
       ]
     end
   end
