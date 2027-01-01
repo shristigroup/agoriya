@@ -62,6 +62,8 @@ class AssistantController extends ChangeNotifier {
   bool _interrupted = false;
   int _usedThisPrompt = 0;
   final List<String> _toolsThisPrompt = [];
+  /// Cards proposed while answering; they are shown after the model's text.
+  final List<Proposal> _cards = [];
 
   String _opening() => openingMessage
       .replaceAll('{chat_storage}', chatStorage.name)
@@ -188,6 +190,11 @@ class AssistantController extends ChangeNotifier {
       await _run(userText, afterUser);
     } finally {
       busy = false;
+      for (final p in _cards) {
+        _event('proposal', {'title': p.title, 'lines': p.lines});
+        messages.add(ChatMessage(ChatRole.assistant, '', proposal: p));
+      }
+      _cards.clear();
       if (_usedThisPrompt > 0) {
         final left = creditsLeft;
         messages.add(ChatMessage(
@@ -348,16 +355,15 @@ class AssistantController extends ChangeNotifier {
     if (outcome.error != null) return {'error': outcome.error};
     final proposal = outcome.proposal;
     if (proposal != null) {
-      _event('proposal', {'title': proposal.title, 'lines': proposal.lines});
-      messages.add(ChatMessage(ChatRole.assistant, '', proposal: proposal));
-      notifyListeners();
+      _cards.add(proposal);
       if (proposal.apply == null) {
         return {'status': 'shown', 'note': 'The owner can now see it on a card. You are not given its contents.'};
       }
       return {
         'status': 'proposed',
         'note': 'Shown to the owner with ${proposal.confirmLabel ?? 'Confirm'} and Cancel buttons. '
-            'Nothing has changed yet. Tell the owner to review it and tap ${proposal.confirmLabel ?? 'Confirm'}.',
+            'Nothing has changed yet. Tell the owner in one short sentence to review it and tap '
+            '${proposal.confirmLabel ?? 'Confirm'}. The card is the next step, so do not suggest another one.',
       };
     }
     final data = outcome.data ?? const <String, dynamic>{};
