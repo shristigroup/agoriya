@@ -276,7 +276,7 @@ void main() {
     await c.send('tomorrow');
     expect(c.messages.any((m) => m.text == 'today'), false);
     expect(c.messages.any((m) => m.text == 'New day, starting a fresh chat.'), true);
-    expect(llm.seen.last.where((t) => t.role == 'user').length, 1);
+    expect(llm.seen.last.where((t) => t.role == 'user').length, 2); // the new opening and 'tomorrow'
     expect(c.creditsLeft, 99);
   });
 
@@ -305,6 +305,33 @@ void main() {
     expect(lastText(c), 'That is unavailable right now.');
   });
 
+  test('the opening message ends with the suggested next step, and has no gap when there is none', () async {
+    AssistantController opening(String next) => AssistantController(
+        llm: FakeLlm([]), store: FakeStore(), config: const AssistantConfig(), actions: const [],
+        systemPrompt: 'S', openingMessage: 'Hi.\n\n{next_step}', nextStep: next, cannotHelp: _cannotHelp);
+    final withStep = opening('Would you like me to list your shifts?');
+    await withStep.init();
+    expect(withStep.messages.first.text, 'Hi.\n\nWould you like me to list your shifts?');
+    final without = opening('');
+    await without.init();
+    expect(without.messages.first.text, 'Hi.');
+  });
+
+  test('the opening is saved once, then restored with the chat and known to the model', () async {
+    final store = FakeStore();
+    final first = make(FakeLlm([]), store: store);
+    await first.init();
+    expect(store.kinds, ['opening']);
+    final llm = FakeLlm([(_) => say('ok')]);
+    store.earlier = [ChatEvent('opening', {'text': store.events.first['text']})]; // what the app reads back
+    final again = make(llm, store: store); // the app is opened again later
+    await again.init();
+    expect(store.kinds, ['opening']); // not saved twice
+    expect(again.messages.where((m) => m.text == 'Hello from the assistant').length, 1);
+    await again.send('yes please');
+    expect(llm.seen.last.first.text, contains('Hello from the assistant'));
+  });
+
   test('the system prompt is sent unchanged; the owner timezone and time go with the latest message only', () async {
     final llm = FakeLlm([(_) => say('one'), (_) => say('two')]);
     final c = AssistantController(
@@ -324,7 +351,7 @@ void main() {
     expect(llm.lastSystemPrompt, 'BASE RULES + RESOURCES'); // static: nothing about the time
     final sent = llm.seen.last;
     final users = sent.where((t) => t.role == 'user').toList();
-    expect(users.first.text, 'first'); // older messages carry no context line
+    expect(users[1].text, 'first'); // older messages carry no context line (users[0] is the opening)
     expect(users.last.text, startsWith('second'));
     expect(users.last.text, contains("Owner's timezone: Asia/Kolkata"));
     expect(users.last.text, contains('Now: 2026-11-28'));
@@ -346,15 +373,15 @@ void main() {
 
     // verbose: the whole conversation, all kept long
     final v = await chat(ChatStorage.verbose, (_) => say('here you go'));
-    expect(v.kinds, ['user', 'tool_call', 'tool_result', 'assistant']);
-    expect(v.events[2]['result'], {'secret': 'raw data'});
+    expect(v.kinds, ['opening', 'user', 'tool_call', 'tool_result', 'assistant']);
+    expect(v.events[3]['result'], {'secret': 'raw data'});
     expect(v.expiries.every(longKept), isTrue);
 
     // error: the same events, but only the failure is kept long; the rest ends today
     final e = await chat(ChatStorage.error, (_) async => throw Exception('503'));
-    expect(e.kinds, ['user', 'tool_call', 'tool_result', 'assistant', 'error']);
+    expect(e.kinds, ['opening', 'user', 'tool_call', 'tool_result', 'assistant', 'error']);
     expect([for (var i = 0; i < e.kinds.length; i++) longKept(e.expiries[i])],
-        [false, false, false, false, true]);
+        [false, false, false, false, false, true]);
 
     // none: nothing is kept long, not even the failure
     final n = await chat(ChatStorage.none, (_) async => throw Exception('503'));

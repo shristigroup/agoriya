@@ -67,7 +67,8 @@ async function main() {
   const db = admin.firestore();
   const rootRef = db.doc("Config/assistant");
   const current = (await rootRef.get()).data() || {};
-  const wanted = { systemPrompt: root.systemPrompt, openingMessage: root.openingMessage, cannotHelp: root.cannotHelp };
+  const wanted = { systemPrompt: root.systemPrompt, openingMessage: root.openingMessage, cannotHelp: root.cannotHelp,
+    ...(root.nextStep && { nextStep: root.nextStep }) };
 
   const writes = [];
   const rootSame = Object.keys(wanted).every((k) => same(wanted[k], current[k]));

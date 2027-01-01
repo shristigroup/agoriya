@@ -16,6 +16,7 @@ class AssistantController extends ChangeNotifier {
     required List<AssistantAction> actions,
     required this.systemPrompt,
     required this.openingMessage,
+    this.nextStep = '',
     required this.cannotHelp,
     required this.store,
     this.chatStorage = ChatStorage.verbose,
@@ -37,6 +38,9 @@ class AssistantController extends ChangeNotifier {
   /// how to describe the built-in cannot_help tool.
   final String systemPrompt;
   final String openingMessage;
+
+  /// Fills {next_step} in the opening message (see AssistantTexts.nextStep).
+  final String nextStep;
   final ToolSpec cannotHelp;
 
   /// Where verbose chats are saved, and what the user lets be saved. The opening
@@ -58,8 +62,22 @@ class AssistantController extends ChangeNotifier {
   bool _interrupted = false;
   int _usedThisPrompt = 0;
   final List<String> _toolsThisPrompt = [];
+  /// Cards proposed while answering; they are shown after the model's text.
+  final List<Proposal> _cards = [];
 
-  String _opening() => openingMessage.replaceAll('{chat_storage}', chatStorage.name);
+  String _opening() => openingMessage
+      .replaceAll('{chat_storage}', chatStorage.name)
+      .replaceAll('{next_step}', nextStep)
+      .trim();
+
+  /// Shows the opening message and saves it with the rest of the day's chat, so the
+  /// model knows what "yes please" answers and the logs show what the owner saw.
+  void _showOpening() {
+    final text = _opening();
+    messages.add(ChatMessage(ChatRole.assistant, text));
+    _history.add(Turn.user('[Opening message, already shown to the owner: $text]'));
+    _event('opening', {'text': text});
+  }
 
   /// Called when the user changes their chat storage setting.
   void setChatStorage(ChatStorage level) {
@@ -83,11 +101,10 @@ class AssistantController extends ChangeNotifier {
   }
 
   Future<void> init() async {
-    messages
-      ..clear()
-      ..add(ChatMessage(ChatRole.assistant, _opening()));
+    messages.clear();
     await _refreshCredits();
     await _restore();
+    if (messages.isEmpty) _showOpening();
     notifyListeners();
   }
 
@@ -107,6 +124,9 @@ class AssistantController extends ChangeNotifier {
             final last = _history.isEmpty ? null : _history.last;
             if (last != null && last.role == 'model') _history.removeLast();
             _history.add(Turn.model(text: last?.role == 'model' ? '${last!.text}\n$text' : text));
+          case 'opening':
+            messages.add(ChatMessage(ChatRole.assistant, text));
+            _history.add(Turn.user('[Opening message, already shown to the owner: $text]'));
           case 'notice':
             if (e.at != null) messages.add(ChatMessage(ChatRole.note, AppUtils.formatTime(e.at!)));
             messages.add(ChatMessage(ChatRole.assistant, text));
@@ -170,6 +190,11 @@ class AssistantController extends ChangeNotifier {
       await _run(userText, afterUser);
     } finally {
       busy = false;
+      for (final p in _cards) {
+        _event('proposal', {'title': p.title, 'lines': p.lines});
+        messages.add(ChatMessage(ChatRole.assistant, '', proposal: p));
+      }
+      _cards.clear();
       if (_usedThisPrompt > 0) {
         final left = creditsLeft;
         messages.add(ChatMessage(
@@ -330,16 +355,15 @@ class AssistantController extends ChangeNotifier {
     if (outcome.error != null) return {'error': outcome.error};
     final proposal = outcome.proposal;
     if (proposal != null) {
-      _event('proposal', {'title': proposal.title, 'lines': proposal.lines});
-      messages.add(ChatMessage(ChatRole.assistant, '', proposal: proposal));
-      notifyListeners();
+      _cards.add(proposal);
       if (proposal.apply == null) {
         return {'status': 'shown', 'note': 'The owner can now see it on a card. You are not given its contents.'};
       }
       return {
         'status': 'proposed',
         'note': 'Shown to the owner with ${proposal.confirmLabel ?? 'Confirm'} and Cancel buttons. '
-            'Nothing has changed yet. Tell the owner to review it and tap ${proposal.confirmLabel ?? 'Confirm'}.',
+            'Nothing has changed yet. Tell the owner in one short sentence to review it and tap '
+            '${proposal.confirmLabel ?? 'Confirm'}. The card is the next step, so do not suggest another one.',
       };
     }
     final data = outcome.data ?? const <String, dynamic>{};
@@ -401,8 +425,8 @@ class AssistantController extends ChangeNotifier {
     _history.clear();
     messages
       ..clear()
-      ..add(const ChatMessage(ChatRole.note, 'New day, starting a fresh chat.'))
-      ..add(ChatMessage(ChatRole.assistant, _opening()));
+      ..add(const ChatMessage(ChatRole.note, 'New day, starting a fresh chat.'));
+    _showOpening();
     await _refreshCredits();
   }
 
