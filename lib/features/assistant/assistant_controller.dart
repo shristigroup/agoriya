@@ -68,6 +68,15 @@ class AssistantController extends ChangeNotifier {
       .replaceAll('{next_step}', nextStep)
       .trim();
 
+  /// Shows the opening message and saves it with the rest of the day's chat, so the
+  /// model knows what "yes please" answers and the logs show what the owner saw.
+  void _showOpening() {
+    final text = _opening();
+    messages.add(ChatMessage(ChatRole.assistant, text));
+    _history.add(Turn.user('[Opening message, already shown to the owner: $text]'));
+    _event('opening', {'text': text});
+  }
+
   /// Called when the user changes their chat storage setting.
   void setChatStorage(ChatStorage level) {
     chatStorage = level;
@@ -90,11 +99,10 @@ class AssistantController extends ChangeNotifier {
   }
 
   Future<void> init() async {
-    messages
-      ..clear()
-      ..add(ChatMessage(ChatRole.assistant, _opening()));
+    messages.clear();
     await _refreshCredits();
     await _restore();
+    if (messages.isEmpty) _showOpening();
     notifyListeners();
   }
 
@@ -114,6 +122,9 @@ class AssistantController extends ChangeNotifier {
             final last = _history.isEmpty ? null : _history.last;
             if (last != null && last.role == 'model') _history.removeLast();
             _history.add(Turn.model(text: last?.role == 'model' ? '${last!.text}\n$text' : text));
+          case 'opening':
+            messages.add(ChatMessage(ChatRole.assistant, text));
+            _history.add(Turn.user('[Opening message, already shown to the owner: $text]'));
           case 'notice':
             if (e.at != null) messages.add(ChatMessage(ChatRole.note, AppUtils.formatTime(e.at!)));
             messages.add(ChatMessage(ChatRole.assistant, text));
@@ -408,8 +419,8 @@ class AssistantController extends ChangeNotifier {
     _history.clear();
     messages
       ..clear()
-      ..add(const ChatMessage(ChatRole.note, 'New day, starting a fresh chat.'))
-      ..add(ChatMessage(ChatRole.assistant, _opening()));
+      ..add(const ChatMessage(ChatRole.note, 'New day, starting a fresh chat.'));
+    _showOpening();
     await _refreshCredits();
   }
 
