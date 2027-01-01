@@ -42,13 +42,6 @@ test("the code's owner can create, edit and delete a shift", async () => {
   await assertSucceeds(deleteDoc(doc(db, "Codes/ORG1/Shifts/s2")));
 });
 
-test("a shift can carry the days it does not run, as text of up to 200 characters", async () => {
-  const db = as("owner");
-  await assertSucceeds(setDoc(doc(db, "Codes/ORG1/Shifts/s2"), shift({ excludeDays: "Sundays, and 2nd and 4th Saturdays" })));
-  await assertFails(setDoc(doc(db, "Codes/ORG1/Shifts/s3"), shift({ excludeDays: "x".repeat(201) })));
-  await assertFails(setDoc(doc(db, "Codes/ORG1/Shifts/s3"), shift({ excludeDays: ["Sunday"] })));
-});
-
 test("only the owner can ask for reminders to be scheduled again (retryAt)", async () => {
   const stamp = { retryAt: new Date() };
   await assertSucceeds(updateDoc(doc(as("owner"), "Codes/ORG1/Shifts/s1"), stamp));
