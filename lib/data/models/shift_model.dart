@@ -58,6 +58,10 @@ class ShiftModel {
 
   /// The server reminds this long after the start and end.
   final int remindAfterMinutes;
+
+  /// Days the shift does not run, in the owner's own words (for example
+  /// "Sundays, and 2nd and 4th Saturdays"). The server reads it when it queues reminders.
+  final String? excludeDays;
   final List<String> userIds;
 
   const ShiftModel({
@@ -72,6 +76,7 @@ class ShiftModel {
     this.radiusM = defaultRadiusM,
     this.graceMinutes = defaultGraceMinutes,
     this.remindAfterMinutes = defaultRemindAfterMinutes,
+    this.excludeDays,
     this.userIds = const [],
   });
 
@@ -96,6 +101,7 @@ class ShiftModel {
         radiusM: (m['radiusM'] as num?)?.toInt() ?? defaultRadiusM,
         graceMinutes: (m['graceMinutes'] as num?)?.toInt() ?? defaultGraceMinutes,
         remindAfterMinutes: (m['remindAfterMinutes'] as num?)?.toInt() ?? defaultRemindAfterMinutes,
+        excludeDays: (m['excludeDays'] as String?)?.trim().isNotEmpty == true ? m['excludeDays'] as String : null,
         userIds: List<String>.from(m['userIds'] as List? ?? const []),
       );
 
@@ -113,6 +119,7 @@ class ShiftModel {
         'radiusM': radiusM,
         'graceMinutes': graceMinutes,
         'remindAfterMinutes': remindAfterMinutes,
+        if (excludeDays != null) 'excludeDays': excludeDays,
         'userIds': userIds,
       };
 
@@ -135,8 +142,10 @@ class ShiftModel {
     int? radiusM,
     int? graceMinutes,
     int? remindAfterMinutes,
+    String? excludeDays,
     List<String>? userIds,
     bool clearTimes = false,
+    bool clearExcludeDays = false,
     bool clearOutLocation = false,
   }) =>
       ShiftModel(
@@ -151,6 +160,7 @@ class ShiftModel {
         radiusM: radiusM ?? this.radiusM,
         graceMinutes: graceMinutes ?? this.graceMinutes,
         remindAfterMinutes: remindAfterMinutes ?? this.remindAfterMinutes,
+        excludeDays: clearExcludeDays ? null : (excludeDays ?? this.excludeDays),
         userIds: userIds ?? this.userIds,
       );
 

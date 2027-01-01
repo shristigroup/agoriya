@@ -75,6 +75,9 @@ ResourceDef shiftResource(AssistantData data,
     if (zone.isNotEmpty && !validTimezone(zone)) {
       return 'timezone must be an IANA name such as Asia/Kolkata or Asia/Dubai.';
     }
+    if ((a['excludeDays']?.toString().trim().length ?? 0) > 200) {
+      return 'excludeDays is too long: keep it under 200 characters.';
+    }
     return null;
   }
 
@@ -106,6 +109,7 @@ ResourceDef shiftResource(AssistantData data,
         'radiusM': s.radiusM,
         if (s.hasTimes) 'graceMinutes': s.graceMinutes,
         if (s.hasTimes) 'remindAfterMinutes': s.remindAfterMinutes,
+        if (s.excludeDays != null) 'excludeDays': s.excludeDays,
         'peopleCount': s.userIds.length,
         'people': [for (final u in s.userIds.take(40)) names[u] ?? u],
       };
@@ -212,6 +216,7 @@ ResourceDef shiftResource(AssistantData data,
         'radiusM': ParamSpec(ParamType.integer, required: false),
         'graceMinutes': ParamSpec(ParamType.integer, required: false),
         'remindAfterMinutes': ParamSpec(ParamType.integer, required: false),
+        'excludeDays': str,
         'memberIds': ParamSpec(ParamType.stringList, required: false),
       },
       run: (a) async {
@@ -248,6 +253,7 @@ ResourceDef shiftResource(AssistantData data,
           graceMinutes: (a['graceMinutes'] as num?)?.toInt() ?? ShiftModel.defaultGraceMinutes,
           remindAfterMinutes:
               (a['remindAfterMinutes'] as num?)?.toInt() ?? ShiftModel.defaultRemindAfterMinutes,
+          excludeDays: (a['excludeDays']?.toString().trim().isEmpty ?? true) ? null : a['excludeDays'].toString().trim(),
         );
         final problem = timeProblem(shift);
         if (problem != null) return ActionOutcome.error(problem);
@@ -271,6 +277,7 @@ ResourceDef shiftResource(AssistantData data,
             if (shift.hasTimes)
               'Timezone: $zone${zone == ownerTimezone ? " (your phone's timezone)" : ''}',
             if (shift.hasTimes) timingLine(shift),
+            if (shift.excludeDays != null) 'Not on: ${shift.excludeDays}',
             'Punch-in place: ${placeLine(inLoc)}',
             if (inLoc != null)
               'Punch-out place: ${outLoc == null ? 'same place' : placeLine(outLoc)}',
@@ -302,6 +309,8 @@ ResourceDef shiftResource(AssistantData data,
         'radiusM': ParamSpec(ParamType.integer, required: false),
         'graceMinutes': ParamSpec(ParamType.integer, required: false),
         'remindAfterMinutes': ParamSpec(ParamType.integer, required: false),
+        'excludeDays': str,
+        'clearExcludeDays': ParamSpec(ParamType.boolean, required: false),
       },
       run: (a) async {
         final shifts = await data.shifts();
@@ -334,6 +343,8 @@ ResourceDef shiftResource(AssistantData data,
           radiusM: radius,
           graceMinutes: (a['graceMinutes'] as num?)?.toInt(),
           remindAfterMinutes: (a['remindAfterMinutes'] as num?)?.toInt(),
+          excludeDays: (a['excludeDays']?.toString().trim().isEmpty ?? true) ? null : a['excludeDays'].toString().trim(),
+          clearExcludeDays: a['clearExcludeDays'] == true,
           clearTimes: a['clearTimes'] == true,
           clearOutLocation: a['sameOutPlace'] == true,
         );
@@ -354,6 +365,8 @@ ResourceDef shiftResource(AssistantData data,
             if (outLoc != null || (current.outLocation != null && updated.outLocation == null))
               'Punch-out place: ${updated.outLocation == null ? 'same as punch-in' : placeLine(updated.outLocation)}',
             if (updated.radiusM != current.radiusM) 'Radius: ${updated.radiusM} m',
+            if (updated.excludeDays != current.excludeDays)
+              'Not on: ${updated.excludeDays ?? 'no excluded days'}',
             if (updated.graceMinutes != current.graceMinutes ||
                 updated.remindAfterMinutes != current.remindAfterMinutes)
               timingLine(updated),

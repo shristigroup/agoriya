@@ -5,7 +5,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const admin = require("firebase-admin");
-const { queueShiftTasks, makeShiftData, makeOwnerNotice, runShiftReminder, atMinute } = require("../shifts");
+const {
+  queueShiftTasks, offDates, geminiAsker, makeShiftData, makeOwnerNotice, runShiftReminder, atMinute,
+} = require("../shifts");
 
 const quiet = { log() {}, error() {} };
 const ist = (date, hh, mm) => atMinute(date, hh * 60 + mm, "Asia/Kolkata");
@@ -77,6 +79,49 @@ test("nothing is queued for a place-only shift or for a reminder over an hour la
     now: ist("2026-11-28", 0, 0), log: quiet }), 0);
   assert.equal(await queueShiftTasks({ enqueue, code: "O", shiftId: "s", shift: { ...IN, startMinute: 540 },
     now: ist("2026-11-28", 11, 0), log: quiet }), 0);
+});
+
+// ─── Days a shift does not run ───────────────────────────────────────────────
+
+const SUNDAYS_AND_SATURDAYS = "Sundays, and 2nd and 4th Saturdays";
+
+test("excluded days: Gemini is given each date's weekday and place in the month, and the dates it says are off are not queued", async () => {
+  const queued = [];
+  const enqueue = async (payload) => queued.push(`${payload.date}:${payload.kind}`);
+  const shift = { ...IN, startMinute: 540, endMinute: 1020, excludeDays: SUNDAYS_AND_SATURDAYS };
+  // Saturday 16 Jan 2027 is the 3rd Saturday (a working day); Sunday the 17th is off.
+  const now = ist("2027-01-16", 0, 0);
+  const prompts = [];
+  const ask = async (prompt) => { prompts.push(prompt); return JSON.stringify({ off: ["2027-01-17"] }); };
+
+  await queueShiftTasks({ enqueue, code: "O", shiftId: "s1", shift, now, askOffDays: ask, log: quiet });
+  assert.deepEqual(queued, ["2027-01-16:in", "2027-01-16:out"]);
+  assert.equal(prompts.length, 1); // one call for the shift, whatever the number of dates
+  assert.match(prompts[0], /Sundays, and 2nd and 4th Saturdays/);
+  assert.match(prompts[0], /2027-01-16: Saturday, the 3rd Saturday of the month/);
+  assert.match(prompts[0], /2027-01-17: Sunday, the 3rd Sunday of the month/);
+
+  // If Gemini cannot be asked, or does not answer as told, every reminder is queued.
+  for (const broken of [async () => { throw new Error("down"); }, async () => "not json", async () => "{}"]) {
+    queued.length = 0;
+    await queueShiftTasks({ enqueue, code: "O", shiftId: "s1", shift, now, askOffDays: broken, log: quiet });
+    assert.deepEqual(queued, ["2027-01-16:in", "2027-01-16:out", "2027-01-17:in"]);
+  }
+});
+
+// Real Gemini, with the key in Config/assistant (read with your gcloud login). Skipped unless asked:
+//   LIVE_GEMINI=1 node --test test/shifts.test.js
+// The owner's words name Sundays and Saturdays, but most of the dates are neither, or the wrong Saturday.
+test("live Gemini: works out which dates the owner's words cover", {
+  skip: process.env.LIVE_GEMINI ? false : "set LIVE_GEMINI=1 to call the real Gemini",
+}, async () => {
+  const db = (admin.apps.find((a) => a.name === "live") ||
+    admin.initializeApp({ projectId: "agoriya-app" }, "live")).firestore();
+  const dates = ["2027-01-05", "2027-01-09", "2027-01-10", "2027-01-16", "2027-01-23"];
+  const off = await offDates({
+    shift: { name: "Day", excludeDays: SUNDAYS_AND_SATURDAYS }, dates, ask: geminiAsker(db), log: console });
+  // Tue 5 (on), Sat 9 = 2nd Saturday (off), Sun 10 (off), Sat 16 = 3rd Saturday (on), Sat 23 = 4th Saturday (off)
+  assert.deepEqual([...off].sort(), ["2027-01-09", "2027-01-10", "2027-01-23"]);
 });
 
 // ─── runShiftReminder, with plain fakes ──────────────────────────────────────

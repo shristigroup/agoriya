@@ -9,7 +9,8 @@
 //
 // A shift doc (Codes/{code}/Shifts/{id}) looks like:
 //   { name, timezone, startMinute?, endMinute?, endNextDay?, userIds: [...],
-//     inLocation?: {lat, lng, name, address}, outLocation?, radiusM }
+//     inLocation?: {lat, lng, name, address}, outLocation?, radiusM,
+//     excludeDays?: "Sundays, and 2nd and 4th Saturdays" (the owner's own words) }
 // startMinute / endMinute are minutes after midnight in the shift's own
 // timezone (an IANA name such as "Asia/Kolkata", chosen by the owner when the
 // shift is created). A shift with no times (location only) sends no reminders.
@@ -127,6 +128,71 @@ function dueTasks(shift, now) {
   return tasks;
 }
 
+// ─── Days a shift does not run ───────────────────────────────────────────────
+// The owner writes them in plain words (shift.excludeDays). Before reminders are
+// queued, Gemini is asked which of the dates about to be queued are off. Code
+// works out each date's weekday and place in the month, so the model only has to
+// match the owner's sentence. If it cannot be asked or answers badly, reminders
+// are queued as usual: a reminder too many beats one missed.
+
+const GEMINI_MODEL = "gemini-3.5-flash-lite"; // Config/assistant.model overrides it
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const NTH = ["1st", "2nd", "3rd", "4th", "5th"];
+
+// "Sunday, the 2nd Sunday of the month (the last one)"
+function dayFacts(dateStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const weekday = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const last = d + 7 > new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${weekday}, the ${NTH[Math.ceil(d / 7) - 1]} ${weekday} of the month${last ? " (the last one)" : ""}`;
+}
+
+function offDaysPrompt(excludeDays, dates) {
+  return `The owner of a work shift wrote when the shift does NOT run: "${excludeDays}"\n\n` +
+    "For each date below, decide whether the shift is off on that date. Judge each date by " +
+    "its own weekday and place in the month. The owner's words may name days that are not " +
+    "this date (for example \"Sundays\" or \"2nd and 4th Saturdays\"); the date is off only " +
+    "if those words cover it.\n\n" +
+    dates.map((d) => `${d}: ${dayFacts(d)}`).join("\n") +
+    '\n\nReply with JSON only: {"off": ["yyyy-mm-dd", ...]} listing the dates that are off ' +
+    "(an empty list if none).";
+}
+
+// The dates among [dates] the shift is off, as a Set. `ask(prompt)` returns the reply text.
+async function offDates({ shift, dates, ask, log = console }) {
+  const off = new Set();
+  try {
+    const reply = JSON.parse(await ask(offDaysPrompt(shift.excludeDays, dates)));
+    if (!Array.isArray(reply.off)) throw new Error("no list of dates in the reply");
+    reply.off.filter((d) => dates.includes(d)).forEach((d) => off.add(d));
+  } catch (err) {
+    log.error(`[shifts] could not work out the off days of "${shift.name || ""}", sending reminders:`, err.message);
+  }
+  return off;
+}
+
+// Asks Gemini, with the key and model in Config/assistant. Returns the reply text.
+function geminiAsker(db) {
+  return async (prompt) => {
+    const cfg = (await db.doc("Config/assistant").get()).data() || {};
+    if (!cfg.apiKey) throw new Error("no Gemini key in Config/assistant");
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${cfg.model || GEMINI_MODEL}:generateContent`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": cfg.apiKey },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0, responseMimeType: "application/json" },
+        }),
+        signal: AbortSignal.timeout(15000),
+      });
+    if (!res.ok) throw new Error(`Gemini answered ${res.status}`);
+    const parts = (await res.json()).candidates[0].content.parts;
+    return parts.filter((p) => !p.thought).map((p) => p.text).join("");
+  };
+}
+
 // A queued task is stale if the shift was edited after it was queued: its
 // expected time no longer matches the shift as it is now.
 function isStale(shift, dateStr, kind, expectedAt) {
@@ -159,9 +225,15 @@ function anomalyText(a) {
 
 // Queue the reminders due soon for this shift (see dueTasks).
 // `enqueue(payload, { scheduleTime, id })` is the Cloud Tasks call.
-async function queueShiftTasks({ enqueue, code, shiftId, shift, now, log = console, onError }) {
+async function queueShiftTasks({ enqueue, code, shiftId, shift, now, log = console, onError, askOffDays }) {
   let queued = 0;
-  for (const t of dueTasks(shift, now)) {
+  let tasks = dueTasks(shift, now);
+  if (shift.excludeDays && askOffDays && tasks.length) {
+    const off = await offDates({
+      shift, dates: [...new Set(tasks.map((t) => t.dateStr))], ask: askOffDays, log });
+    tasks = tasks.filter((t) => !off.has(t.dateStr));
+  }
+  for (const t of tasks) {
     try {
       await enqueue(
         { code, shiftId, kind: t.kind, date: t.dateStr, expectedAt: t.expectedAt },
@@ -340,7 +412,9 @@ function shiftFunctions({ sendNotification }) {
   const REGION = "asia-south1";
   const db = admin.firestore();
   const notifyOwner = makeOwnerNotice(db, sendNotification);
+  const askOffDays = geminiAsker(db);
   const queue = (code, shiftId, shift, now) => queueShiftTasks({
+    askOffDays,
     enqueue: (payload, opts) =>
       getFunctions().taskQueue(`locations/${REGION}/functions/shiftReminder`).enqueue(payload, opts),
     code, shiftId, shift, now,
@@ -368,7 +442,7 @@ function shiftFunctions({ sendNotification }) {
         if (!event.data.after.exists) return;
         const after = event.data.after.data();
         const before = event.data.before.exists ? event.data.before.data() : null;
-        const keys = ["startMinute", "endMinute", "endNextDay", "timezone", "retryAt", "remindAfterMinutes"];
+        const keys = ["startMinute", "endMinute", "endNextDay", "timezone", "retryAt", "remindAfterMinutes", "excludeDays"];
         if (before && keys.every((k) => before[k] === after[k])) return;
         await queue(event.params.code, event.params.shiftId, after, new Date());
       }
@@ -395,5 +469,5 @@ function shiftFunctions({ sendNotification }) {
 module.exports = {
   REMIND_AFTER_MINUTES, MAX_LATE_MS, HORIZON_MS, atMinute, anomalyText, reminderTimes,
   dueTasks, isStale, addDays, zonedDateString, shiftTimezone, isValidTimeZone,
-  queueShiftTasks, makeShiftData, makeOwnerNotice, runShiftReminder, shiftFunctions,
+  queueShiftTasks, offDates, geminiAsker, makeShiftData, makeOwnerNotice, runShiftReminder, shiftFunctions,
 };
