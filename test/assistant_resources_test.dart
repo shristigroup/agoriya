@@ -104,6 +104,25 @@ void main() {
     expect(AssistantTexts.fromMaps({'systemPrompt': 'x'}, {}), isNull);
   });
 
+  // ── next steps ─────────────────────────────────────────────────────────────
+
+  test('the opening suggests creating a shift to an owner with none, listing them to one with some, and only reading to anyone else', () {
+    final texts = repoTexts();
+    expect(texts.nextStep(owner: true, hasShifts: false), contains('create a shift'));
+    expect(texts.nextStep(owner: true, hasShifts: true), contains('list your shifts'));
+    expect(texts.nextStep(owner: false, hasShifts: false), contains('attendance'));
+    expect(texts.openingMessage, contains('{next_step}'));
+  });
+
+  test('a created shift with nobody on it asks whether to add people; one created with people does not', () async {
+    Future<String?> created(Map<String, dynamic> extra) async =>
+        (await run(actions, 'shift_create', {'name': 'Night', 'start': '22:00', 'end': '06:00', 'endsNextDay': true, ...extra}))
+            .proposal!
+            .apply!();
+    expect(await created({}), allOf(contains('Created "Night"'), contains('add people')));
+    expect(await created({'name': 'Late', 'memberIds': ['amit']}), isNot(contains('add people')));
+  });
+
   // ── member ─────────────────────────────────────────────────────────────────
 
   test('member_delete only proposes, in red; Confirm deletes; own account and unknown ids are refused', () async {

@@ -25,13 +25,26 @@ class AssistantTexts {
   final String cannotHelpReason;
   final Map<String, ResourceText> resources;
 
+  /// The closing question of the opening message ({next_step}), by who is asking.
+  final String nextStepNoShifts;
+  final String nextStepHasShifts;
+  final String nextStepMember;
+
   const AssistantTexts({
     required this.systemPrompt,
     required this.openingMessage,
     required this.cannotHelpDescription,
     required this.cannotHelpReason,
     required this.resources,
+    this.nextStepNoShifts = '',
+    this.nextStepHasShifts = '',
+    this.nextStepMember = '',
   });
+
+  /// What the opening message suggests: creating a shift to an owner who has none,
+  /// listing them to one who has, and something that only reads to anyone else.
+  String nextStep({required bool owner, required bool hasShifts}) =>
+      !owner ? nextStepMember : (hasShifts ? nextStepHasShifts : nextStepNoShifts);
 
   static String? _str(Object? v) {
     final s = v is String ? v.trim() : '';
@@ -69,7 +82,12 @@ class AssistantTexts {
       }
       resources[name] = ResourceText(explanation, actions);
     });
+    final next = root['nextStep'];
+    String step(String key) => (next is Map ? _str(next[key]) : null) ?? '';
     return AssistantTexts(
+      nextStepNoShifts: step('noShifts'),
+      nextStepHasShifts: step('hasShifts'),
+      nextStepMember: step('member'),
       systemPrompt: system,
       openingMessage: opening,
       cannotHelpDescription: cannotDesc,

@@ -305,6 +305,18 @@ void main() {
     expect(lastText(c), 'That is unavailable right now.');
   });
 
+  test('the opening message ends with the suggested next step, and has no gap when there is none', () async {
+    AssistantController opening(String next) => AssistantController(
+        llm: FakeLlm([]), store: FakeStore(), config: const AssistantConfig(), actions: const [],
+        systemPrompt: 'S', openingMessage: 'Hi.\n\n{next_step}', nextStep: next, cannotHelp: _cannotHelp);
+    final withStep = opening('Would you like me to list your shifts?');
+    await withStep.init();
+    expect(withStep.messages.first.text, 'Hi.\n\nWould you like me to list your shifts?');
+    final without = opening('');
+    await without.init();
+    expect(without.messages.first.text, 'Hi.');
+  });
+
   test('the system prompt is sent unchanged; the owner timezone and time go with the latest message only', () async {
     final llm = FakeLlm([(_) => say('one'), (_) => say('two')]);
     final c = AssistantController(

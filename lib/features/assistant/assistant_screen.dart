@@ -94,6 +94,13 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
     final data = FirestoreAssistantData(me);
     final store = FirestoreAssistantStore(user.id);
     final level = await store.readChatStorage();
+    // What the opening message suggests next depends on whether there are shifts yet.
+    var hasShifts = true;
+    if (ownsCode) {
+      try {
+        hasShifts = (await data.shifts()).isNotEmpty;
+      } catch (_) {}
+    }
     late final AssistantController controller;
     final built = buildAssistant([
       shiftResource(data, ownerTimezone: zone, pickOnMap: _pickOnMap, canEdit: ownsCode),
@@ -114,6 +121,7 @@ class _AssistantScreenState extends State<AssistantScreen> with WidgetsBindingOb
       actions: built.actions,
       systemPrompt: built.systemPrompt,
       openingMessage: texts.openingMessage,
+      nextStep: texts.nextStep(owner: ownsCode, hasShifts: hasShifts),
       cannotHelp: ToolSpec(kCannotHelp, texts.cannotHelpDescription,
           {'reason': ParamSpec(ParamType.string, description: texts.cannotHelpReason)}),
     );

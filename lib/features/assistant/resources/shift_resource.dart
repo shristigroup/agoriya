@@ -288,7 +288,9 @@ ResourceDef shiftResource(AssistantData data,
           apply: () async {
             final id = await data.saveShift(shift);
             if (ids.isNotEmpty) await data.assignUsers(id, ids);
-            return 'Created "$name"${ids.isEmpty ? '' : ' with ${ids.length} people'}.';
+            return ids.isEmpty
+                ? 'Created "$name". Would you like me to add people to it?'
+                : 'Created "$name" with ${ids.length} people.';
           },
         ));
       },

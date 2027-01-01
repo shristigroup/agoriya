@@ -16,6 +16,7 @@ class AssistantController extends ChangeNotifier {
     required List<AssistantAction> actions,
     required this.systemPrompt,
     required this.openingMessage,
+    this.nextStep = '',
     required this.cannotHelp,
     required this.store,
     this.chatStorage = ChatStorage.verbose,
@@ -37,6 +38,9 @@ class AssistantController extends ChangeNotifier {
   /// how to describe the built-in cannot_help tool.
   final String systemPrompt;
   final String openingMessage;
+
+  /// Fills {next_step} in the opening message (see AssistantTexts.nextStep).
+  final String nextStep;
   final ToolSpec cannotHelp;
 
   /// Where verbose chats are saved, and what the user lets be saved. The opening
@@ -59,7 +63,10 @@ class AssistantController extends ChangeNotifier {
   int _usedThisPrompt = 0;
   final List<String> _toolsThisPrompt = [];
 
-  String _opening() => openingMessage.replaceAll('{chat_storage}', chatStorage.name);
+  String _opening() => openingMessage
+      .replaceAll('{chat_storage}', chatStorage.name)
+      .replaceAll('{next_step}', nextStep)
+      .trim();
 
   /// Called when the user changes their chat storage setting.
   void setChatStorage(ChatStorage level) {

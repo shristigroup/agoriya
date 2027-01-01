@@ -113,6 +113,8 @@ void main() {
     final calls = await say(c, store, 'What shifts do I have?');
     expect(calls.map((e) => e['name']), contains('shift_list'));
     expect(c.messages.map((m) => m.text).join(' '), allOf(contains('Morning'), contains('Evening')));
+    expect(c.messages.where((m) => m.role == ChatRole.assistant).last.text.trim(), endsWith('?'),
+        reason: 'it ends by offering a next step');
     await say(c, store, 'Who is on the first one?');
     expect(c.messages.where((m) => m.role == ChatRole.assistant).last.text, contains('Ravi'));
   }, skip: skip, timeout: const Timeout(Duration(minutes: 2)));
